@@ -499,10 +499,63 @@ def ip_phone():
     }
     write_models("ip_phone", model)
 
+def lab_board():
+    wood, wood_dark, board, chalk, box_off, tick = (150, 108, 64, 255), (112, 78, 44, 255), (38, 74, 52, 255), (220, 226, 214, 255), (120, 140, 126, 255), (90, 230, 100, 255)
+    cross = (230, 80, 70, 255)
+
+    def front(done):
+        f = grid(board)
+        for i in range(16):
+            f[0][i] = f[15][i] = f[i][0] = f[i][15] = wood
+            f[1][i] = f[14][i] = f[i][1] = f[i][14] = wood_dark if i not in (0, 15) else wood
+        for i in range(2, 14):
+            f[2][i] = f[13][i] = f[i][2] = f[i][13] = board
+        for x in range(4, 12):
+            f[3][x] = chalk
+        for n, y in enumerate((5, 8, 11)):
+            mark = tick if done or n == 0 else (cross if n == 2 else box_off)
+            f[y][3] = f[y][4] = f[y + 1][3] = f[y + 1][4] = mark
+            for x in range(6, 12 - n):
+                f[y][x] = chalk
+        return f
+
+    write_png(os.path.join(TEX, "block", "lab_board_front.png"), front(False))
+    write_png(os.path.join(TEX, "block", "lab_board_front_complete.png"), front(True))
+    side = grid(wood)
+    border(side, wood_dark)
+    for y in (4, 8, 12):
+        for x in range(1, 15):
+            side[y][x] = wood_dark
+    write_png(os.path.join(TEX, "block", "lab_board_side.png"), side)
+    top = grid(wood)
+    border(top, wood_dark)
+    for x in range(3, 13):
+        top[7][x] = (200, 200, 200, 255)
+        top[8][x] = (60, 90, 200, 255)
+    write_png(os.path.join(TEX, "block", "lab_board_top.png"), top)
+
+    models = os.path.join(ROOT, "models", "block")
+    base = cube_model("lab_board")
+    base["textures"]["front"] = "redstonetracer:block/lab_board_front"
+    with open(os.path.join(models, "lab_board.json"), "w") as f:
+        json.dump(base, f, indent=2)
+    with open(os.path.join(models, "lab_board_complete.json"), "w") as f:
+        json.dump({"parent": "redstonetracer:block/lab_board",
+                   "textures": {"front": "redstonetracer:block/lab_board_front_complete"}}, f, indent=2)
+    variants = {}
+    for facing, y in {"north": 0, "east": 90, "south": 180, "west": 270}.items():
+        for done in ("false", "true"):
+            v = {"model": "redstonetracer:block/lab_board" + ("_complete" if done == "true" else "")}
+            if y:
+                v["y"] = y
+            variants[f"complete={done},facing={facing}"] = v
+    with open(os.path.join(ROOT, "blockstates", "lab_board.json"), "w") as f:
+        json.dump({"variants": variants}, f, indent=2)
+
 def item_models():
     items = os.path.join(ROOT, "items")
     os.makedirs(items, exist_ok=True)
-    for name in ("pc", "switch", "router", "server", "laptop", "access_point", "cloud", "printer", "ip_phone"):
+    for name in ("pc", "switch", "router", "server", "laptop", "access_point", "cloud", "printer", "ip_phone", "lab_board"):
         with open(os.path.join(items, f"{name}.json"), "w") as f:
             json.dump({"model": {"type": "minecraft:model", "model": f"redstonetracer:block/{name}"}}, f, indent=2)
 
@@ -517,6 +570,7 @@ if __name__ == "__main__":
     cloud()
     printer()
     ip_phone()
+    lab_board()
     item_models()
     for old in ("pc_front.png", "switch_front.png", "router_front.png"):
         path = os.path.join(TEX, "block", old)

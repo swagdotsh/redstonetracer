@@ -1,0 +1,6 @@
+{
+  "parent": "redstonetracer:block/lab_board",
+  "textures": {
+    "front": "redstonetracer:block/lab_board_front_complete"
+  }
+}

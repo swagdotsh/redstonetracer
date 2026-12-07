@@ -168,6 +168,7 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 	@Override
 	public boolean admit(int port, String mac) {
 		if (port < 0 || port >= PORTS || trunk[port] || mac == null || mac.isEmpty()) return true;
+		if (com.redstonetracer.net.NetworkSimulator.isProbe()) return portSecurity[port].wouldAdmit(mac);
 		switch (portSecurity[port].admit(mac)) {
 			case ALLOW -> { return true; }
 			case LEARNED -> {

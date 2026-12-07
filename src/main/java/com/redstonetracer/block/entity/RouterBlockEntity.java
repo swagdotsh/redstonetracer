@@ -603,7 +603,7 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 		if (list == null) return true;
 		for (AclEntry e : list) {
 			if (!e.matches(flow)) continue;
-			aclHits.merge(number + "|" + e, 1, Integer::sum);
+			if (!com.redstonetracer.net.NetworkSimulator.isProbe()) aclHits.merge(number + "|" + e, 1, Integer::sum);
 			return e.permit();
 		}
 		return false;

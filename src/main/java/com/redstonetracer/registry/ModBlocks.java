@@ -50,6 +50,9 @@ public final class ModBlocks {
 	public static final Block IP_PHONE = register("ip_phone", IpPhoneBlock::new,
 		BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_BLACK).strength(0.8F).sound(SoundType.METAL).noOcclusion());
 
+	public static final Block LAB_BOARD = register("lab_board", com.redstonetracer.block.LabBoardBlock::new,
+		BlockBehaviour.Properties.of().mapColor(MapColor.COLOR_GREEN).strength(1.0F).sound(SoundType.WOOD));
+
 	private ModBlocks() {}
 
 	private static Block register(String name, Function<BlockBehaviour.Properties, Block> factory, BlockBehaviour.Properties props) {

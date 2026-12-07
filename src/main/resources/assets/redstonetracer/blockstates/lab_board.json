@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "complete=false,facing=north": {
+      "model": "redstonetracer:block/lab_board"
+    },
+    "complete=true,facing=north": {
+      "model": "redstonetracer:block/lab_board_complete"
+    },
+    "complete=false,facing=east": {
+      "model": "redstonetracer:block/lab_board",
+      "y": 90
+    },
+    "complete=true,facing=east": {
+      "model": "redstonetracer:block/lab_board_complete",
+      "y": 90
+    },
+    "complete=false,facing=south": {
+      "model": "redstonetracer:block/lab_board",
+      "y": 180
+    },
+    "complete=true,facing=south": {
+      "model": "redstonetracer:block/lab_board_complete",
+      "y": 180
+    },
+    "complete=false,facing=west": {
+      "model": "redstonetracer:block/lab_board",
+      "y": 270
+    },
+    "complete=true,facing=west": {
+      "model": "redstonetracer:block/lab_board_complete",
+      "y": 270
+    }
+  }
+}

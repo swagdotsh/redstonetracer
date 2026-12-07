@@ -21,6 +21,20 @@ public final class NetworkSimulator {
 
 	public static boolean isReply() { return REPLY.get(); }
 
+	private static final ThreadLocal<Boolean> PROBE = ThreadLocal.withInitial(() -> false);
+
+	public static boolean isProbe() { return PROBE.get(); }
+
+	public static <T> T probe(java.util.function.Supplier<T> body) {
+		boolean prev = PROBE.get();
+		PROBE.set(true);
+		try {
+			return body.get();
+		} finally {
+			PROBE.set(prev);
+		}
+	}
+
 	public static <T> T reply(java.util.function.Supplier<T> body) {
 		boolean prev = REPLY.get();
 		REPLY.set(true);

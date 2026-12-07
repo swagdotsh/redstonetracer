@@ -52,6 +52,10 @@ public final class ModBlockEntities {
 		BuiltInRegistries.BLOCK_ENTITY_TYPE, RedstoneTracer.id("cloud"),
 		new BlockEntityType<>(CloudBlockEntity::new, Set.of(ModBlocks.CLOUD)));
 
+	public static final BlockEntityType<com.redstonetracer.block.entity.LabBoardBlockEntity> LAB_BOARD = Registry.register(
+		BuiltInRegistries.BLOCK_ENTITY_TYPE, RedstoneTracer.id("lab_board"),
+		new BlockEntityType<>(com.redstonetracer.block.entity.LabBoardBlockEntity::new, Set.of(ModBlocks.LAB_BOARD)));
+
 	private ModBlockEntities() {}
 
 	public static void init() {}

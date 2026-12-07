@@ -69,6 +69,14 @@ public class RedstoneTracerClient implements ClientModInitializer {
 		});
 
 		ClientPlayNetworking.registerGlobalReceiver(AppPayloads.Response.TYPE, (payload, context) -> {
+			if (payload.action().equals("lab.open")) {
+				context.client().gui.setScreen(new com.redstonetracer.client.screen.LabScreen(payload.pos(), payload.json()));
+				return;
+			}
+			if (context.client().gui.screen() instanceof com.redstonetracer.client.screen.LabScreen lab && lab.getPos().equals(payload.pos())) {
+				lab.receive(payload.action(), payload.json());
+				return;
+			}
 			if (context.client().gui.screen() instanceof DeviceScreen screen && screen.getPos().equals(payload.pos())) {
 				screen.receiveResponse(payload.action(), payload.json());
 			}

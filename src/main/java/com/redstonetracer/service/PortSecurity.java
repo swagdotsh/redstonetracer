@@ -30,6 +30,10 @@ public final class PortSecurity {
 		return staticMacs.contains(mac) || stickyMacs.contains(mac) || dynamicMacs.contains(mac);
 	}
 
+	public boolean wouldAdmit(String mac) {
+		return !enabled || knows(mac) || secureCount() < maximum;
+	}
+
 	public Verdict admit(String mac) {
 		if (!enabled || knows(mac)) return Verdict.ALLOW;
 		if (secureCount() < maximum) {

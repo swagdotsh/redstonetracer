@@ -26,6 +26,7 @@ public final class ModCreativeTab {
 			output.accept(ModBlocks.ROUTER);
 			output.accept(ModBlocks.ACCESS_POINT);
 			output.accept(ModBlocks.CLOUD);
+			output.accept(ModBlocks.LAB_BOARD);
 		})
 		.build());
 

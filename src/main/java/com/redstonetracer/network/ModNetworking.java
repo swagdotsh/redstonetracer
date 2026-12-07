@@ -47,6 +47,18 @@ public final class ModNetworking {
 		ServerPlayNetworking.registerGlobalReceiver(AppPayloads.Request.TYPE, (payload, context) -> {
 			ServerPlayer player = context.player();
 			if (!player.isWithinBlockInteractionRange(payload.pos(), 4.0)) return;
+			if (player.level().getBlockEntity(payload.pos()) instanceof com.redstonetracer.block.entity.LabBoardBlockEntity board) {
+				PacketTrace.start();
+				String labReply;
+				try {
+					labReply = LabHandler.handle(player, board, payload.action(), payload.json());
+				} finally {
+					List<PacketTrace.Flight> flights = PacketTrace.finish();
+					if (payload.action().equals("lab.check")) broadcastAnimation(player, board.getBlockPos(), flights);
+				}
+				ServerPlayNetworking.send(player, new AppPayloads.Response(payload.pos(), payload.action(), labReply));
+				return;
+			}
 			if (!(player.level().getBlockEntity(payload.pos()) instanceof NetworkDeviceBlockEntity device)) return;
 			PacketTrace.start();
 			String reply;
@@ -85,9 +97,13 @@ public final class ModNetworking {
 	}
 
 	private static void broadcastAnimation(ServerPlayer player, NetworkDeviceBlockEntity device, List<PacketTrace.Flight> flights) {
+		broadcastAnimation(player, device.getBlockPos(), flights);
+	}
+
+	private static void broadcastAnimation(ServerPlayer player, net.minecraft.core.BlockPos at, List<PacketTrace.Flight> flights) {
 		if (flights.isEmpty() || !(player.level() instanceof ServerLevel level)) return;
 		PacketAnimationPayload payload = new PacketAnimationPayload(flights);
-		for (ServerPlayer p : PlayerLookup.around(level, device.getBlockPos(), 96)) {
+		for (ServerPlayer p : PlayerLookup.around(level, at, 96)) {
 			if (ServerPlayNetworking.canSend(p, PacketAnimationPayload.TYPE)) ServerPlayNetworking.send(p, payload);
 		}
 	}

@@ -404,6 +404,35 @@ public final class Guides {
 			<p>The phone then tags its traffic with VLAN 20, so it needs a DHCP server (or a router sub-interface with
 			<code>ip helper-address</code>) and the call manager address in VLAN 20.</p>"""),
 
+		guide("lab", "Lab Board (for teachers)", """
+			<h2>Lab Board</h2>
+			<p>A Lab Board checks students' networks for them. Build the lab, write down what should work, and the board
+			ticks each goal off as students get it working.</p>
+			<h3>Setting up a lab</h3>
+			<ol>
+			<li>Place a Lab Board near the lab (it finds devices up to 64 blocks away).</li>
+			<li>Right-click it in creative mode (or as an operator) to edit. Give the lab a title and instructions.</li>
+			<li>Add goals. Devices are found by their <b>hostname</b>, so tell students what to name things.</li>
+			</ol>
+			<table border="1">
+			<tr><td><b>can ping</b></td><td>PC1 can ping 192.168.2.10 (or a hostname like Server1)</td></tr>
+			<tr><td><b>can't ping</b></td><td>for ACL and VLAN labs: Guest1 must not reach Server1</td></tr>
+			<tr><td><b>opens web page</b></td><td>PC1 can open http://www.office.mc</td></tr>
+			<tr><td><b>looks up name</b></td><td>PC1's DNS can resolve www.office.mc</td></tr>
+			<tr><td><b>gets DHCP address</b></td><td>Laptop1 got its address from DHCP</td></tr>
+			<tr><td><b>command shows</b></td><td>on R1, <code>show ip ospf neighbor</code> contains <code>FULL</code></td></tr>
+			</table>
+			<h3>For students</h3>
+			<p>Right-click the board to see the checklist. Each goal shows why it fails, e.g. "Request timed out" or
+			"No device named PC1". Goals are checked every 5 seconds; <b>Check now</b> also shows the packets.</p>
+			<h3>Extras</h3>
+			<ul>
+			<li>When every goal passes, the board turns green and gives off a <b>redstone signal</b>: open a door to the next room.</li>
+			<li>A comparator reads how far along the lab is (0-15).</li>
+			<li><b>Copy lab</b> puts the lab on the clipboard; <b>Paste lab</b> loads it onto another board, even in another world.</li>
+			<li>Checks don't add to ACL counters or trip port security.</li>
+			</ul>"""),
+
 		guide("anim", "Packet animations", """
 			<h2>Packet animations</h2>
 			<p>Every packet a command sends runs along the cables as a glowing dot, one after another. A packet that gets

@@ -7,6 +7,7 @@
   "block.redstonetracer.laptop": "Laptop",
   "block.redstonetracer.access_point": "Access Point",
   "block.redstonetracer.cloud": "Internet",
+  "block.redstonetracer.lab_board": "Lab Board",
   "itemGroup.redstonetracer": "Redstone Tracer",
   "block.redstonetracer.printer": "Printer",
   "block.redstonetracer.ip_phone": "IP Phone",
