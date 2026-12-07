@@ -1,0 +1,6 @@
+{
+  "parent": "redstonetracer:block/router",
+  "textures": {
+    "front": "redstonetracer:block/router_front_booting"
+  }
+}

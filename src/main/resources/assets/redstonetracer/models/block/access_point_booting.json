@@ -1,0 +1,6 @@
+{
+  "parent": "redstonetracer:block/access_point",
+  "textures": {
+    "front": "redstonetracer:block/access_point_front_booting"
+  }
+}

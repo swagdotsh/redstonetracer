@@ -1,0 +1,6 @@
+{
+  "parent": "redstonetracer:block/pc",
+  "textures": {
+    "front": "redstonetracer:block/pc_front_online"
+  }
+}

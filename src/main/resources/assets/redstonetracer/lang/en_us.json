@@ -1,0 +1,20 @@
+{
+  "block.redstonetracer.pc": "PC",
+  "block.redstonetracer.switch": "Switch",
+  "item.redstonetracer.ethernet_cable": "Copper Straight-Through Cable",
+  "block.redstonetracer.router": "Router",
+  "block.redstonetracer.server": "Server",
+  "block.redstonetracer.laptop": "Laptop",
+  "block.redstonetracer.access_point": "Access Point",
+  "block.redstonetracer.cloud": "Internet",
+  "itemGroup.redstonetracer": "Redstone Tracer",
+  "block.redstonetracer.printer": "Printer",
+  "block.redstonetracer.ip_phone": "IP Phone",
+  "item.redstonetracer.crossover_cable": "Copper Cross-Over Cable",
+  "item.redstonetracer.fiber_cable": "Fiber Cable",
+  "item.redstonetracer.console_cable": "Console Cable",
+  "item.redstonetracer.auto_cable": "Automatically Choose Connection Type",
+  "itemGroup.redstonetracer.cables": "Redstone Tracer Cables",
+  "item.redstonetracer.serial_dce_cable": "Serial DCE Cable",
+  "item.redstonetracer.serial_dte_cable": "Serial DTE Cable"
+}

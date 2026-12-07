@@ -1,0 +1,49 @@
+{
+  "variants": {
+    "facing=north,status=booting": {
+      "model": "redstonetracer:block/pc_booting"
+    },
+    "facing=north,status=offline": {
+      "model": "redstonetracer:block/pc_offline"
+    },
+    "facing=north,status=online": {
+      "model": "redstonetracer:block/pc_online"
+    },
+    "facing=east,status=booting": {
+      "model": "redstonetracer:block/pc_booting",
+      "y": 90
+    },
+    "facing=east,status=offline": {
+      "model": "redstonetracer:block/pc_offline",
+      "y": 90
+    },
+    "facing=east,status=online": {
+      "model": "redstonetracer:block/pc_online",
+      "y": 90
+    },
+    "facing=south,status=booting": {
+      "model": "redstonetracer:block/pc_booting",
+      "y": 180
+    },
+    "facing=south,status=offline": {
+      "model": "redstonetracer:block/pc_offline",
+      "y": 180
+    },
+    "facing=south,status=online": {
+      "model": "redstonetracer:block/pc_online",
+      "y": 180
+    },
+    "facing=west,status=booting": {
+      "model": "redstonetracer:block/pc_booting",
+      "y": 270
+    },
+    "facing=west,status=offline": {
+      "model": "redstonetracer:block/pc_offline",
+      "y": 270
+    },
+    "facing=west,status=online": {
+      "model": "redstonetracer:block/pc_online",
+      "y": 270
+    }
+  }
+}

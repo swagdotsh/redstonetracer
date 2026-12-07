@@ -1,0 +1,6 @@
+{
+  "parent": "redstonetracer:block/ip_phone",
+  "textures": {
+    "front": "redstonetracer:block/ip_phone_front_booting"
+  }
+}

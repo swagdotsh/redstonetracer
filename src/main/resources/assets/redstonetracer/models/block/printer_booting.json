@@ -1,0 +1,6 @@
+{
+  "parent": "redstonetracer:block/printer",
+  "textures": {
+    "front": "redstonetracer:block/printer_front_booting"
+  }
+}

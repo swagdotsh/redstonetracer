@@ -1,0 +1,99 @@
+package com.redstonetracer.network;
+
+import com.redstonetracer.block.entity.NetworkDeviceBlockEntity;
+import com.redstonetracer.shell.ShellResult;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import com.redstonetracer.net.PacketTrace;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+
+public final class ModNetworking {
+	private static final Set<UUID> KEEP_SESSION = ConcurrentHashMap.newKeySet();
+
+	private ModNetworking() {}
+
+	public static void init() {
+		PayloadTypeRegistry.clientboundPlay().register(TerminalPayloads.Open.TYPE, TerminalPayloads.Open.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(TerminalPayloads.Output.TYPE, TerminalPayloads.Output.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(TerminalPayloads.Command.TYPE, TerminalPayloads.Command.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(TerminalPayloads.Prefs.TYPE, TerminalPayloads.Prefs.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(AppPayloads.Request.TYPE, AppPayloads.Request.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(AppPayloads.Response.TYPE, AppPayloads.Response.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(PacketAnimationPayload.TYPE, PacketAnimationPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(CablePayloads.OpenPicker.TYPE, CablePayloads.OpenPicker.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(CablePayloads.Choose.TYPE, CablePayloads.Choose.CODEC);
+
+		ServerPlayNetworking.registerGlobalReceiver(CablePayloads.Choose.TYPE, (payload, context) -> {
+			ServerPlayer player = context.player();
+			if (!player.isWithinBlockInteractionRange(payload.pos(), 4.0)) return;
+			if (!(player.level().getBlockEntity(payload.pos()) instanceof NetworkDeviceBlockEntity device)) return;
+			for (net.minecraft.world.InteractionHand hand : net.minecraft.world.InteractionHand.values()) {
+				net.minecraft.world.item.ItemStack stack = player.getItemInHand(hand);
+				if (stack.getItem() instanceof com.redstonetracer.item.CableItem cable) {
+					cable.choose(player, stack, device, payload.port());
+					return;
+				}
+			}
+		});
+
+		ServerPlayNetworking.registerGlobalReceiver(AppPayloads.Request.TYPE, (payload, context) -> {
+			ServerPlayer player = context.player();
+			if (!player.isWithinBlockInteractionRange(payload.pos(), 4.0)) return;
+			if (!(player.level().getBlockEntity(payload.pos()) instanceof NetworkDeviceBlockEntity device)) return;
+			PacketTrace.start();
+			String reply;
+			try {
+				reply = AppHandler.handle(device, payload.action(), payload.json());
+			} finally {
+				broadcastAnimation(player, device, PacketTrace.finish());
+			}
+			ServerPlayNetworking.send(player, new AppPayloads.Response(payload.pos(), payload.action(), reply));
+		});
+
+		ServerPlayNetworking.registerGlobalReceiver(TerminalPayloads.Prefs.TYPE, (payload, context) -> {
+			if (payload.keepSession()) KEEP_SESSION.add(context.player().getUUID());
+			else KEEP_SESSION.remove(context.player().getUUID());
+		});
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> KEEP_SESSION.remove(handler.getPlayer().getUUID()));
+
+		ServerPlayNetworking.registerGlobalReceiver(TerminalPayloads.Command.TYPE, (payload, context) -> {
+			ServerPlayer player = context.player();
+			if (!player.isWithinBlockInteractionRange(payload.pos(), 4.0)) return;
+			if (!(player.level().getBlockEntity(payload.pos()) instanceof NetworkDeviceBlockEntity device)) return;
+
+			String typedAt = device.prompt();
+			PacketTrace.start();
+			ShellResult result;
+			try {
+				result = device.runCommand(payload.line());
+			} finally {
+				broadcastAnimation(player, device, PacketTrace.finish());
+			}
+			List<String> lines = new ArrayList<>();
+			if (!result.clear()) lines.add(typedAt + payload.line());
+			lines.addAll(result.lines());
+			ServerPlayNetworking.send(player, new TerminalPayloads.Output(payload.pos(), lines, result.clear(), device.prompt()));
+		});
+	}
+
+	private static void broadcastAnimation(ServerPlayer player, NetworkDeviceBlockEntity device, List<PacketTrace.Flight> flights) {
+		if (flights.isEmpty() || !(player.level() instanceof ServerLevel level)) return;
+		PacketAnimationPayload payload = new PacketAnimationPayload(flights);
+		for (ServerPlayer p : PlayerLookup.around(level, device.getBlockPos(), 96)) {
+			if (ServerPlayNetworking.canSend(p, PacketAnimationPayload.TYPE)) ServerPlayNetworking.send(p, payload);
+		}
+	}
+
+	public static void openTerminal(ServerPlayer player, NetworkDeviceBlockEntity device) {
+		if (!KEEP_SESSION.contains(player.getUUID())) device.onTerminalOpened();
+		ServerPlayNetworking.send(player, new TerminalPayloads.Open(device.getBlockPos(), AppHandler.kind(device), device.getHostname(), device.prompt(), device.banner()));
+	}
+}

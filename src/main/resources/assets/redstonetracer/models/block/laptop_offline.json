@@ -1,0 +1,6 @@
+{
+  "parent": "redstonetracer:block/laptop",
+  "textures": {
+    "front": "redstonetracer:block/laptop_front_offline"
+  }
+}

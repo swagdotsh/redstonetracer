@@ -1,0 +1,6 @@
+{
+  "parent": "redstonetracer:block/cloud",
+  "textures": {
+    "front": "redstonetracer:block/cloud_front_booting"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "values": [
+    "redstonetracer:pc",
+    "redstonetracer:switch",
+    "redstonetracer:router",
+    "redstonetracer:server",
+    "redstonetracer:laptop",
+    "redstonetracer:access_point",
+    "redstonetracer:cloud",
+    "redstonetracer:printer",
+    "redstonetracer:ip_phone"
+  ]
+}

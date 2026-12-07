@@ -1,0 +1,6 @@
+{
+  "parent": "redstonetracer:block/server",
+  "textures": {
+    "front": "redstonetracer:block/server_front_offline"
+  }
+}

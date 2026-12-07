@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "front": "redstonetracer:block/pc_front_online",
+    "side": "redstonetracer:block/pc_side",
+    "top": "redstonetracer:block/pc_top"
+  }
+}

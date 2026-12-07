@@ -1,0 +1,45 @@
+{
+	"schemaVersion": 1,
+	"id": "redstonetracer",
+	"version": "${version}",
+	"name": "Redstone Tracer",
+	"description": "Place computers, routers, switches and servers, cable them up, and configure them through real CLIs and apps.",
+	"authors": [
+		"zekkie"
+	],
+	"contact": {
+		"homepage": "https://rt.swagrelated.com/",
+		"sources": "https://github.com/swagdotsh/redstonetracer",
+		"issues": "https://github.com/swagdotsh/redstonetracer/issues"
+	},
+	"license": "MIT",
+	"icon": "assets/redstonetracer/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"com.redstonetracer.RedstoneTracer"
+		],
+		"client": [
+			"com.redstonetracer.client.RedstoneTracerClient"
+		],
+		"modmenu": [
+			"com.redstonetracer.client.config.ModMenuIntegration"
+		]
+	},
+	"mixins": [
+		"redstonetracer.mixins.json",
+		{
+			"config": "redstonetracer.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	},
+	"suggests": {
+		"modmenu": "*"
+	}
+}

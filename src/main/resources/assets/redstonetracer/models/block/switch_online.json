@@ -1,0 +1,6 @@
+{
+  "parent": "redstonetracer:block/switch",
+  "textures": {
+    "front": "redstonetracer:block/switch_front_online"
+  }
+}
