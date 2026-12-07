@@ -174,7 +174,12 @@ public final class Guides {
 			nmcli dev wifi connect OfficeWiFi password secret123
 			ip a</pre>
 			<p>The access point is a simple bridge: laptops end up in the same network (and VLAN) as the switch port it's
-			plugged into. Move the laptop too far away and it loses the connection.</p>"""),
+			plugged into. Move the laptop too far away and it loses the connection.</p>
+			<p>The light under a laptop's screen shows its state: <b>orange</b> blinking fast while it starts up,
+			<b>red</b> blinking when it isn't connected to a network (or is out of range), and <b>green</b> flickering
+			when it's connected.</p>
+			<div class="tip">Look at an access point, or hold an access point or laptop, to see its 20-block range as a
+			blue sphere (grey when the radio is off). Turn it off with <i>Show Wi-Fi range</i> in the mod settings.</div>"""),
 
 		guide("nat", "NAT and the Internet", """
 			<h2>NAT and the Internet</h2>

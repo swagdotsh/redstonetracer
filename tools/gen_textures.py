@@ -305,7 +305,7 @@ def laptop():
         f[7][x] = (200, 200, 210, 255)
     for x in range(3, 6):
         f[9][x] = text
-    write_status_fronts("laptop", f, [(14, 15), (13, 15)])
+    write_status_fronts("laptop", f, [(12, 14), (13, 14), (14, 14)])
     k = grid(case)
     border(k, edge)
     for y in range(7, 13):

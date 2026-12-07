@@ -64,6 +64,8 @@ public class ConfigScreen extends Screen {
 					ClientConfig::packetAnimations, ClientConfig::setPacketAnimations));
 				rows.add(new Toggle("Choose cable ports", "Ask which port a cable goes in (off: pick one for me).",
 					ClientConfig::askCablePort, ClientConfig::setAskCablePort));
+				rows.add(new Toggle("Show Wi-Fi range", "Outline an access point's range when you look at it.",
+					ClientConfig::showWifiRange, ClientConfig::setShowWifiRange));
 				rows.add(new Toggle("Keep terminal when closed", "Keep a terminal's text, history and CLI mode.",
 					ClientConfig::keepTerminalSession, v -> {
 						ClientConfig.setKeepTerminalSession(v);

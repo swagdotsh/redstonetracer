@@ -3,7 +3,15 @@ package com.redstonetracer.client.render;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.redstonetracer.block.DeviceBlock;
+import com.redstonetracer.block.entity.AccessPointBlockEntity;
 import com.redstonetracer.block.entity.NetworkDeviceBlockEntity;
+import com.redstonetracer.client.config.ClientConfig;
+import com.redstonetracer.registry.ModBlocks;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import com.redstonetracer.net.Cables;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,9 +35,14 @@ public class CableRenderer<T extends NetworkDeviceBlockEntity> implements BlockE
 	private static final int SEGMENTS = 24;
 	private static final float THICKNESS = 0.04F;
 	private static final int LEGACY_COLOR = 0x2E6BD9;
+	private static final int WIFI_COLOR = 0x3FD0E8;
+	private static final int WIFI_OFF_COLOR = 0x8A8F98;
+	private static final int RANGE_SEGMENTS = 96;
 
 	public static class State extends BlockEntityRenderState {
 		final List<Cable> cables = new ArrayList<>();
+		float wifiRange = 0;
+		int wifiColor = 0;
 	}
 
 	record Cable(Vec3 start, Vec3 end, int startBlockLight, int endBlockLight, int startSkyLight, int endSkyLight, int color, boolean striped) {}
@@ -44,8 +57,13 @@ public class CableRenderer<T extends NetworkDeviceBlockEntity> implements BlockE
 								   ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress) {
 		BlockEntityRenderState.extractBase(device, state, breakProgress);
 		state.cables.clear();
+		state.wifiRange = 0;
 		Level level = device.getLevel();
 		if (level == null) return;
+		if (device instanceof AccessPointBlockEntity ap && showRange(ap)) {
+			state.wifiRange = AccessPointBlockEntity.RANGE;
+			state.wifiColor = ap.isRadioEnabled() ? WIFI_COLOR : WIFI_OFF_COLOR;
+		}
 
 		BlockPos pos = device.getBlockPos();
 		for (int port = 0; port < device.portCount(); port++) {
@@ -73,8 +91,53 @@ public class CableRenderer<T extends NetworkDeviceBlockEntity> implements BlockE
 		return state.getBlock() instanceof DeviceBlock block ? block.cableAnchor(state, port) : null;
 	}
 
+	private static boolean showRange(AccessPointBlockEntity ap) {
+		if (!ClientConfig.showWifiRange()) return false;
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null) return false;
+		if (mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(ap.getBlockPos())) {
+			return true;
+		}
+		for (InteractionHand hand : InteractionHand.values()) {
+			ItemStack held = mc.player.getItemInHand(hand);
+			if (held.is(ModBlocks.ACCESS_POINT.asItem()) || held.is(ModBlocks.LAPTOP.asItem())) return true;
+		}
+		return false;
+	}
+
+	private static void submitRange(State state, PoseStack poseStack, SubmitNodeCollector collector) {
+		float r = state.wifiRange;
+		float width = Minecraft.getInstance().gameRenderer.gameRenderState().windowRenderState.appropriateLineWidth;
+		int color = 0xFF000000 | state.wifiColor;
+		poseStack.pushPose();
+		poseStack.translate(0.5, 0.5, 0.5);
+		collector.submitCustomGeometry(poseStack, RenderTypes.lines(), (pose, buffer) -> {
+			for (float y : new float[] {0, -0.4F * r, 0.4F * r, -0.75F * r, 0.75F * r}) {
+				float ring = Mth.sqrt(r * r - y * y);
+				circle(buffer, pose, color, width, i -> new Vec3(ring * Mth.cos(i), y, ring * Mth.sin(i)));
+			}
+			for (int m = 0; m < 4; m++) {
+				float angle = m * Mth.PI / 4;
+				float cx = Mth.cos(angle), cz = Mth.sin(angle);
+				circle(buffer, pose, color, width, i -> new Vec3(r * Mth.cos(i) * cx, r * Mth.sin(i), r * Mth.cos(i) * cz));
+			}
+		});
+		poseStack.popPose();
+	}
+
+	private static void circle(VertexConsumer buffer, PoseStack.Pose pose, int color, float width, java.util.function.Function<Float, Vec3> at) {
+		for (int k = 0; k < RANGE_SEGMENTS; k++) {
+			Vec3 a = at.apply(k * Mth.TWO_PI / RANGE_SEGMENTS);
+			Vec3 b = at.apply((k + 1) * Mth.TWO_PI / RANGE_SEGMENTS);
+			Vec3 d = b.subtract(a).normalize();
+			buffer.addVertex(pose, (float) a.x, (float) a.y, (float) a.z).setColor(color).setNormal(pose, (float) d.x, (float) d.y, (float) d.z).setLineWidth(width);
+			buffer.addVertex(pose, (float) b.x, (float) b.y, (float) b.z).setColor(color).setNormal(pose, (float) d.x, (float) d.y, (float) d.z).setLineWidth(width);
+		}
+	}
+
 	@Override
 	public void submit(State state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
+		if (state.wifiRange > 0) submitRange(state, poseStack, collector);
 		for (Cable cable : state.cables) {
 			poseStack.pushPose();
 			poseStack.translate(cable.start().x, cable.start().y, cable.start().z);

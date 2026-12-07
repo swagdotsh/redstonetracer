@@ -23,6 +23,7 @@ public final class ClientConfig {
 		int terminalTheme = 0;
 		boolean monospaceFont = true;
 		boolean askCablePort = true;
+		boolean showWifiRange = true;
 	}
 
 	private static Values values = new Values();
@@ -117,6 +118,15 @@ public final class ClientConfig {
 
 	public static void setAskCablePort(boolean on) {
 		values.askCablePort = on;
+		save();
+	}
+
+	public static boolean showWifiRange() {
+		return values.showWifiRange;
+	}
+
+	public static void setShowWifiRange(boolean on) {
+		values.showWifiRange = on;
 		save();
 	}
 
