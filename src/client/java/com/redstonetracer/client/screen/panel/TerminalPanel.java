@@ -52,7 +52,7 @@ public class TerminalPanel extends Panel {
 		input.setMaxLength(256);
 		input.setTextColor(ClientConfig.terminalColors()[1]);
 		input.setCanLoseFocus(false);
-		input.addFormatter((text, offset) -> FormattedCharSequence.forward(text, ClientConfig.monospaceFont() ? MONO : Style.EMPTY));
+		input.addFormatter((text, offset) -> FormattedCharSequence.forward(secret() ? "" : text, ClientConfig.monospaceFont() ? MONO : Style.EMPTY));
 		input.setValue(pending);
 		input.setResponder(v -> pending = v);
 		layoutInput();
@@ -89,13 +89,17 @@ public class TerminalPanel extends Panel {
 		String line = input.getValue();
 		input.setValue("");
 		scrollOffset = 0;
-		if (!line.isBlank() && (history.isEmpty() || !history.getLast().equals(line))) history.add(line);
+		if (!secret() && !line.isBlank() && (history.isEmpty() || !history.getLast().equals(line))) history.add(line);
 		historyIndex = history.size();
 		ClientPlayNetworking.send(new TerminalPayloads.Command(pos, line));
 	}
 
+	private boolean secret() {
+		return prompt.endsWith("assword: ");
+	}
+
 	private void recallHistory(int direction) {
-		if (history.isEmpty()) return;
+		if (history.isEmpty() || secret()) return;
 		historyIndex = Math.max(0, Math.min(history.size(), historyIndex + direction));
 		input.setValue(historyIndex < history.size() ? history.get(historyIndex) : "");
 	}

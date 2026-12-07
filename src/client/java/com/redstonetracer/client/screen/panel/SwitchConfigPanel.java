@@ -165,7 +165,7 @@ public class SwitchConfigPanel extends SidebarPanel {
 				label(g, "green: link up   orange: no link at the other end   red: port off   grey: no cable", px, ly, MUTED);
 				label(g, "blue bar: trunk   G1/G2: Gigabit uplinks (switches and routers plug in there first)", px, ly + 11, MUTED);
 			}
-			label(g, "MAC " + Mac.cisco(str(state(), "mac")).toUpperCase(), px, ly + 25, MUTED);
+			label(g, "MAC " + Mac.dotted(str(state(), "mac")).toUpperCase(), px, ly + 25, MUTED);
 			return;
 		}
 		if (page.equals(VLANS)) {

@@ -185,8 +185,99 @@ public class PcBlockEntity extends NetworkDeviceBlockEntity implements IpDevice 
 
 	public void setConsoleAttached(boolean attached) { consoleAttached = attached; }
 
+	private @Nullable BlockPos remoteHost;
+	private String remoteIp = "";
+	private boolean remoteSsh;
+	private com.redstonetracer.service.DeviceSecurity.Stage remoteStage = com.redstonetracer.service.DeviceSecurity.Stage.NONE;
+	private String remoteUser = "";
+	private int remoteTries;
+
+	public void startRemote(NetworkDeviceBlockEntity target, String ip, boolean ssh, com.redstonetracer.service.DeviceSecurity.Stage stage,
+							String user) {
+		remoteHost = target.getBlockPos();
+		remoteIp = ip;
+		remoteSsh = ssh;
+		remoteStage = stage;
+		remoteUser = user;
+		remoteTries = 0;
+		if (target instanceof com.redstonetracer.shell.IosCli.Device d) {
+			d.setMode(com.redstonetracer.shell.IosCli.Mode.USER);
+			if (d.security() != null) d.security().enableTries = 0;
+		}
+	}
+
+	private @Nullable NetworkDeviceBlockEntity remoteDevice() {
+		if (remoteHost == null || level == null || !level.isLoaded(remoteHost)) return null;
+		return level.getBlockEntity(remoteHost) instanceof NetworkDeviceBlockEntity d && d instanceof com.redstonetracer.shell.IosCli.Device ? d : null;
+	}
+
+	private ShellResult closeRemote(List<String> out) {
+		out.add("[Connection to " + remoteIp + " closed by foreign host]");
+		remoteHost = null;
+		remoteStage = com.redstonetracer.service.DeviceSecurity.Stage.NONE;
+		return ShellResult.of(out);
+	}
+
+	private ShellResult remoteCommand(String line) {
+		List<String> out = new ArrayList<>();
+		NetworkDeviceBlockEntity target = remoteDevice();
+		if (target == null) return closeRemote(out);
+		com.redstonetracer.shell.IosCli.Device device = (com.redstonetracer.shell.IosCli.Device) target;
+		com.redstonetracer.service.DeviceSecurity sec = device.security();
+		switch (remoteStage) {
+			case USERNAME -> {
+				remoteUser = line.strip();
+				remoteStage = com.redstonetracer.service.DeviceSecurity.Stage.PASSWORD;
+				return ShellResult.of(out);
+			}
+			case PASSWORD -> {
+				boolean local = sec == null || sec.vtyLogin == com.redstonetracer.service.DeviceSecurity.Login.LOCAL || remoteSsh;
+				boolean ok = sec == null || (local ? sec.checkUser(remoteUser, line) : sec.vtyPassword.equals(line));
+				if (ok) {
+					remoteStage = com.redstonetracer.service.DeviceSecurity.Stage.NONE;
+					out.add("");
+					return ShellResult.of(out);
+				}
+				if (++remoteTries >= 3) {
+					out.add(remoteSsh ? "Permission denied, please try again." : "% Bad passwords");
+					return closeRemote(out);
+				}
+				out.add(remoteSsh ? "Permission denied, please try again." : local ? "% Login invalid" : "% Bad password");
+				out.add("");
+				if (local && !remoteSsh) remoteStage = com.redstonetracer.service.DeviceSecurity.Stage.USERNAME;
+				return ShellResult.of(out);
+			}
+			default -> {}
+		}
+		String word = line.strip().toLowerCase(java.util.Locale.ROOT);
+		boolean exec = device.getMode() == com.redstonetracer.shell.IosCli.Mode.USER || device.getMode() == com.redstonetracer.shell.IosCli.Mode.PRIVILEGED;
+		if (exec && (sec == null || sec.enableTries == 0) && (word.equals("exit") || word.equals("logout") || word.equals("quit"))) {
+			return closeRemote(out);
+		}
+		com.redstonetracer.shell.IosCli.REMOTE.set(true);
+		try {
+			return target.runCommand(line);
+		} finally {
+			com.redstonetracer.shell.IosCli.REMOTE.set(false);
+		}
+	}
+
 	@Override
 	public String prompt() {
+		if (remoteHost != null) {
+			NetworkDeviceBlockEntity remote = remoteDevice();
+			if (remote == null) return "admin@" + getHostname() + ":~$ ";
+			if (remoteStage == com.redstonetracer.service.DeviceSecurity.Stage.USERNAME) return "Username: ";
+			if (remoteStage == com.redstonetracer.service.DeviceSecurity.Stage.PASSWORD) {
+				return remoteSsh ? remoteUser + "@" + remoteIp + "'s password: " : "Password: ";
+			}
+			com.redstonetracer.shell.IosCli.REMOTE.set(true);
+			try {
+				return remote.prompt();
+			} finally {
+				com.redstonetracer.shell.IosCli.REMOTE.set(false);
+			}
+		}
 		NetworkDeviceBlockEntity target = consoleAttached ? consoleDevice() : null;
 		if (target != null) return target.prompt();
 		return "admin@" + getHostname() + ":~$ ";
@@ -199,6 +290,7 @@ public class PcBlockEntity extends NetworkDeviceBlockEntity implements IpDevice 
 
 	@Override
 	public ShellResult runCommand(String line) {
+		if (remoteHost != null) return remoteCommand(line);
 		if (consoleAttached) {
 			NetworkDeviceBlockEntity target = consoleDevice();
 			if (target == null || line.strip().equals("~.")) {

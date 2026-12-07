@@ -13,8 +13,8 @@ public class FtpApp extends Panel {
 	private boolean connected = false;
 
 	public FtpApp() {
-		values.put("user", "cisco");
-		values.put("password", "cisco");
+		values.put("user", "redstone");
+		values.put("password", "redstone");
 		local.setEmptyText("No local files");
 		remote.setEmptyText("Not connected");
 	}

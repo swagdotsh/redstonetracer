@@ -44,6 +44,8 @@ public final class LinuxShell {
 			case "curl", "wget" -> curl(pc, args, out);
 			case "lp", "lpr" -> lp(pc, args, out);
 			case "arp" -> arp(pc, args, out);
+			case "telnet" -> remoteLogin(pc, args, false, out);
+			case "ssh" -> remoteLogin(pc, args, true, out);
 			case "testpage" -> {
 				if (pc instanceof PrinterBlockEntity printer) {
 					int id = printer.printTestPage();
@@ -93,6 +95,8 @@ public final class LinuxShell {
 		out.add("  ip route del default                 remove it");
 		out.add("  ip neigh                             show the ARP cache");
 		out.add("  arp -a | arp -n | arp -d <ip>        show the ARP cache, or forget one entry");
+		out.add("  telnet <router-ip>                   log in to a router's CLI over the network");
+		out.add("  ssh -l <user> <router-ip>            the same, encrypted (needs 'username' and RSA keys)");
 		out.add("  ping [-c count] <host>               send ICMP echo requests (default 4)");
 		out.add("  traceroute <host>                    show each router on the way to <host>");
 		out.add("  nslookup <name> [server]             ask the DNS server for a name (also: host, dig +short)");
@@ -358,6 +362,84 @@ public final class LinuxShell {
 		}
 	}
 
+	private static void remoteLogin(PcBlockEntity pc, String[] args, boolean ssh, List<String> out) {
+		String user = "admin";
+		String host = null;
+		for (int i = 1; i < args.length; i++) {
+			if (ssh && args[i].equals("-l") && i + 1 < args.length) user = args[++i];
+			else if (args[i].startsWith("-")) continue;
+			else if (host == null) host = args[i];
+		}
+		if (host == null) {
+			out.add(ssh ? "usage: ssh [-l login_name] [user@]hostname" : "usage: telnet <host>");
+			return;
+		}
+		if (ssh && host.contains("@")) {
+			user = host.substring(0, host.indexOf('@'));
+			host = host.substring(host.indexOf('@') + 1);
+		}
+		var resolved = com.redstonetracer.service.NetworkApps.resolve(pc, host);
+		if (!resolved.ok() || resolved.ip() == null) {
+			out.add(ssh ? "ssh: Could not resolve hostname " + host + ": Name or service not known" : "telnet: could not resolve " + host + "/telnet: Name or service not known");
+			return;
+		}
+		String ip = resolved.ip();
+		if (!ssh) out.add("Trying " + ip + "...");
+		NetworkSimulator.Connection c = com.redstonetracer.net.PacketTrace.force(ssh ? com.redstonetracer.net.PacketTrace.Protocol.SSH
+			: com.redstonetracer.net.PacketTrace.Protocol.TELNET, () -> NetworkSimulator.connect(pc, ip));
+		String port = ssh ? "22" : "23";
+		if (!c.ok()) {
+			String why = c.status() == NetworkSimulator.ConnectStatus.NO_ROUTE ? "No route to host" : "Connection timed out";
+			out.add(ssh ? "ssh: connect to host " + ip + " port " + port + ": " + why : "telnet: Unable to connect to remote host: " + why);
+			return;
+		}
+		if (!(c.peer() instanceof com.redstonetracer.block.entity.NetworkDeviceBlockEntity target)
+			|| !(target instanceof IosCli.Device device) || device.security() == null) {
+			out.add(ssh ? "ssh: connect to host " + ip + " port " + port + ": Connection refused"
+				: "telnet: Unable to connect to remote host: Connection refused");
+			return;
+		}
+		com.redstonetracer.service.DeviceSecurity sec = device.security();
+		if (ssh ? !sec.allowSsh || sec.rsaBits == 0 : !sec.allowTelnet) {
+			out.add(ssh ? "ssh: connect to host " + ip + " port " + port + ": Connection refused"
+				: "telnet: Unable to connect to remote host: Connection refused");
+			if (ssh && sec.rsaBits == 0) out.add("(The router has no SSH keys yet: hostname, ip domain-name, then crypto key generate rsa)");
+			else out.add("(The router's vty lines don't allow " + (ssh ? "SSH" : "Telnet") + ": see 'transport input' under line vty 0 4)");
+			return;
+		}
+		if (!ssh) {
+			out.add("Connected to " + ip + ".");
+			out.add("Escape character is '^]'.");
+		}
+		out.add("");
+		if (!sec.motd.isEmpty()) {
+			out.add(sec.motd);
+			out.add("");
+		}
+		com.redstonetracer.service.DeviceSecurity.Stage stage;
+		if (ssh) {
+			if (sec.vtyLogin != com.redstonetracer.service.DeviceSecurity.Login.LOCAL) {
+				out.add("Connection closed by " + ip + " port 22");
+				out.add("(SSH logins need 'login local' under line vty 0 4, and a 'username')");
+				return;
+			}
+			stage = com.redstonetracer.service.DeviceSecurity.Stage.PASSWORD;
+		} else if (sec.vtyLogin == com.redstonetracer.service.DeviceSecurity.Login.NONE) {
+			stage = com.redstonetracer.service.DeviceSecurity.Stage.NONE;
+		} else if (sec.vtyLogin == com.redstonetracer.service.DeviceSecurity.Login.LINE && sec.vtyPassword.isEmpty()) {
+			out.add("Password required, but none set");
+			out.add("");
+			out.add("[Connection to " + ip + " closed by foreign host]");
+			return;
+		} else {
+			out.add("User Access Verification");
+			out.add("");
+			stage = sec.vtyLogin == com.redstonetracer.service.DeviceSecurity.Login.LOCAL
+				? com.redstonetracer.service.DeviceSecurity.Stage.USERNAME : com.redstonetracer.service.DeviceSecurity.Stage.PASSWORD;
+		}
+		pc.startRemote(target, ip, ssh, stage, user);
+	}
+
 	private static void ping(PcBlockEntity pc, String[] args, List<String> out) {
 		int count = 4;
 		String target = null;
@@ -486,9 +568,9 @@ public final class LinuxShell {
 				return;
 			}
 			for (NetworkSimulator.DhcpPath path : servers) {
-				if (path.server().getLeases().containsKey(pc.getMac())) {
-					out.add("DHCPRELEASE of " + pc.getIpAddress() + " on " + nic + " to " + path.server().getIpAddress() + " port 67");
-					path.server().release(pc.getMac());
+				if (path.server().hasLease(pc.getMac())) {
+					out.add("DHCPRELEASE of " + pc.getIpAddress() + " on " + nic + " to " + path.from() + " port 67");
+					path.server().releaseLease(pc.getMac());
 				}
 			}
 			pc.clearAddress();
@@ -506,9 +588,9 @@ public final class LinuxShell {
 		out.add("Sending on   LPF/" + nic + "/" + mac);
 		out.add("DHCPDISCOVER on " + nic + " to 255.255.255.255 port 67 interval 3");
 		for (NetworkSimulator.DhcpPath path : servers) {
-			var offer = path.server().allocate(pc.getMac(), pc.getHostname(), path.relay());
+			var offer = path.server().offer(pc.getMac(), pc.getHostname(), path.subnetKey());
 			if (offer == null) continue;
-			String from = path.relay() != null ? path.relay() : path.server().getIpAddress();
+			String from = path.from();
 			out.add("DHCPOFFER of " + offer.ip() + " from " + from);
 			out.add("DHCPREQUEST for " + offer.ip() + " on " + nic + " to 255.255.255.255 port 67");
 			out.add("DHCPACK of " + offer.ip() + " from " + from);

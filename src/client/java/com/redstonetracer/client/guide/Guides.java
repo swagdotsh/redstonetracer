@@ -26,7 +26,7 @@ public final class Guides {
 	public static final List<Guide> ALL = List.of(
 		guide("start", "Getting started", """
 			<h2>Getting started</h2>
-			<p>Redstone Tracer turns Minecraft into a network lab, a bit like Cisco Packet Tracer. Everything is in the
+			<p>Redstone Tracer turns Minecraft into a network lab, a bit like a network simulator for the classroom. Everything is in the
 			<b>Redstone Tracer</b> creative tab:</p>
 			<table border="1">
 			<tr><td><b>PC</b></td><td>a Linux desktop with apps and a terminal</td></tr>
@@ -76,7 +76,17 @@ public final class Guides {
 			<pre>dhclient eth0</pre>
 			<p>The server's terminal shows who got what: <code>dhcp leases</code>.</p>
 			<div class="tip">DHCP requests are broadcasts, so they stop at routers. For clients on another network, set
-			<code>ip helper-address &lt;server-ip&gt;</code> on the router interface facing them.</div>"""),
+			<code>ip helper-address &lt;server-ip&gt;</code> on the router interface facing them.</div>
+			<h3>Or let the router do it</h3>
+			<p>A router can hand out addresses itself, no server needed:</p>
+			<pre>ip dhcp excluded-address 192.168.1.1 192.168.1.10
+			ip dhcp pool LAN
+			 network 192.168.1.0 255.255.255.0
+			 default-router 192.168.1.1
+			 dns-server 8.8.8.8</pre>
+			<p>Make one pool per network. Clients on a sub-interface or behind a helper address get an address from the
+			pool that matches their network. Check with <code>show ip dhcp binding</code> and <code>show ip dhcp pool</code>;
+			<code>clear ip dhcp binding *</code> forgets every lease.</p>"""),
 
 		guide("dns", "DNS and the web", """
 			<h2>DNS and the web</h2>
@@ -104,12 +114,85 @@ public final class Guides {
 			 no shutdown
 			end
 			show ip interface brief</pre>
-			<p>Router interfaces start <b>shut down</b>, like on a real Cisco router: don't forget <code>no shutdown</code>.</p>
+			<p>Router interfaces start <b>shut down</b>, like on a real router: don't forget <code>no shutdown</code>.</p>
 			<h3>More than one router</h3>
 			<p>Routers only know their own networks. Tell them about the others with static routes:</p>
 			<pre>ip route 192.168.3.0 255.255.255.0 10.0.0.2
 			ip route 0.0.0.0 0.0.0.0 10.0.0.2      (default route)</pre>
-			<p>Check with <code>show ip route</code>, and test from a PC with <code>traceroute</code>.</p>"""),
+			<p>Check with <code>show ip route</code>, and test from a PC with <code>traceroute</code>.</p>
+			<p>With lots of routers, static routes get tedious: let the routers work it out with
+			<b>dynamic routing</b> (next guide).</p>"""),
+
+		guide("dynamic", "Dynamic routing (RIP and OSPF)", """
+			<h2>Dynamic routing</h2>
+			<p>Routers running a routing protocol find each other and share the networks they know about. Pull a cable and
+			they route around it.</p>
+			<h3>RIP</h3>
+			<p>Simple: picks the path with the fewest routers (hops), up to 15. On every router, list the networks it is
+			directly connected to:</p>
+			<pre>router rip
+			 version 2
+			 no auto-summary
+			 network 192.168.1.0
+			 network 10.0.0.0</pre>
+			<p>RIP networks are classful: <code>network 10.0.0.0</code> covers every 10.x.x.x interface.</p>
+			<h3>OSPF</h3>
+			<p>Picks the fastest path (cost: Gigabit = 1, serial = 64). Neighbours must be in the same <b>area</b>:</p>
+			<pre>router ospf 1
+			 router-id 1.1.1.1
+			 network 192.168.1.0 0.0.0.255 area 0
+			 network 10.0.0.0 0.0.0.3 area 0</pre>
+			<p>The wildcard is the mask flipped: 255.255.255.0 -&gt; 0.0.0.255.</p>
+			<h3>Useful extras</h3>
+			<pre>passive-interface g0/0          advertise the LAN but don't talk to it
+			default-information originate   share this router's default route</pre>
+			<p>Check with <code>show ip route</code> (R = RIP, O = OSPF), <code>show ip protocols</code> and
+			<code>show ip ospf neighbor</code>.</p>
+			<div class="tip">Routes compare like on a real router: longest match wins, then the lowest distance
+			(connected 0, static 1, OSPF 110, RIP 120).</div>"""),
+
+		guide("security", "Device security", """
+			<h2>Securing routers and switches</h2>
+			<h3>Passwords</h3>
+			<pre>enable secret class            password for enable
+			line console 0
+			 password redstone
+			 login
+			service password-encryption    hide plain passwords in the config
+			banner motd #Authorised users only#</pre>
+			<p>Close the terminal and open it again to see the login prompt. Passwords are hidden as you type.</p>
+			<h3>Remote access (Telnet and SSH)</h3>
+			<p>Routers can be managed from a PC over the network. Telnet sends everything in plain text; SSH is encrypted
+			and needs a user account:</p>
+			<pre>hostname R1
+			ip domain-name office.mc
+			crypto key generate rsa general-keys modulus 1024
+			ip ssh version 2
+			username admin secret redstone
+			line vty 0 4
+			 login local
+			 transport input ssh</pre>
+			<p>Then from a PC: <code>ssh admin@192.168.1.1</code> (or <code>telnet 192.168.1.1</code> with
+			<code>transport input telnet</code> and a line password). Type <code>exit</code> to leave.</p>
+			<div class="tip">Switches here have no IP address of their own, so Telnet and SSH only reach routers.</div>
+			<h3>Extended access lists</h3>
+			<p>Standard lists (1-99) only look at the source. Extended lists (100-199) match protocol, source, destination
+			and port, and filter traffic on an interface:</p>
+			<pre>access-list 101 deny tcp 192.168.2.0 0.0.0.255 host 192.168.1.2 eq www
+			access-list 101 permit ip any any
+			interface g0/1
+			 ip access-group 101 in</pre>
+			<p>Ports: www, ftp, telnet, 22 (ssh), smtp, pop3, domain, or a number. Every list ends with a hidden
+			<b>deny everything</b>, so finish with a permit. <code>show access-lists</code> counts the matches.</p>
+			<h3>Port security on switches</h3>
+			<pre>interface fa0/1
+			 switchport mode access
+			 switchport port-security
+			 switchport port-security maximum 1
+			 switchport port-security mac-address sticky
+			 switchport port-security violation shutdown</pre>
+			<p>Plug a different PC into that port and it goes <b>err-disabled</b>. Bring it back with <code>shutdown</code>
+			then <code>no shutdown</code>. Check with <code>show port-security</code>.</p>"""),
 
 		guide("vlan", "VLANs", """
 			<h2>VLANs</h2>
@@ -198,11 +281,7 @@ public final class Guides {
 			<pre>interface g0/0
 			 ip nat inside
 			access-list 1 permit 192.168.1.0 0.0.0.255
-			ip nat inside source list 1 interface g0/1 overload
-			telephony-service / ephone-dn 1 / number 1001
-			show ephone   show ephone-dn summary</pre>
-			<h3>Printing</h3>
-			<pre>lp -h PRINTER FILE</pre>
+			ip nat inside source list 1 interface g0/1 overload</pre>
 			<p>Or the router's Config tab -&gt; <b>NAT</b>: enter the inside network, pick the outside interface and press
 			Turn on PAT.</p>
 			<h3>3. Use public DNS</h3>
@@ -225,7 +304,7 @@ public final class Guides {
 			</ol>
 			<p>Mail to another domain is relayed: the sending server looks up the other domain in its own DNS server.</p>
 			<h3>FTP</h3>
-			<p>Servers run FTP with user <b>cisco</b> / password <b>cisco</b>. Use Desktop -&gt; FTP Client to log in,
+			<p>Servers run FTP with user <b>redstone</b> / password <b>redstone</b>. Use Desktop -&gt; FTP Client to log in,
 			upload files from the Text Editor and download them on another PC.</p>"""),
 
 		guide("cables", "Cables", """
@@ -294,7 +373,7 @@ public final class Guides {
 		guide("phone", "IP phones (VoIP)", """
 			<h2>IP phones</h2>
 			<p>Phones get an address by DHCP on their own, then register with a <b>call manager</b>: a router running
-			<code>telephony-service</code> (like Cisco CME). By default a phone registers with its default gateway.</p>
+			<code>telephony-service</code> (a small call manager). By default a phone registers with its default gateway.</p>
 			<h3>1. The network</h3>
 			<p>Server (DHCP) and phones on a switch, the switch's <b>Gi0/1</b> to the router's Gi0/0. Give the router
 			<code>ip address 192.168.1.1 255.255.255.0</code> on Gi0/0 and a DHCP pool with gateway 192.168.1.1.</p>
@@ -336,6 +415,10 @@ public final class Guides {
 			<tr><td><b>blue</b></td><td>web pages (HTTP)</td></tr>
 			<tr><td><b>orange</b></td><td>email</td></tr>
 			<tr><td><b>cyan</b></td><td>FTP</td></tr>
+			<tr><td><b>grey</b></td><td>printing</td></tr>
+			<tr><td><b>pink</b></td><td>IP phones (VoIP)</td></tr>
+			<tr><td><b>lime</b></td><td>Telnet</td></tr>
+			<tr><td><b>dark green</b></td><td>SSH</td></tr>
 			<tr><td><b>white</b></td><td>other connections</td></tr>
 			</table>
 			<p>Turn them off in Mod Menu -&gt; Redstone Tracer -&gt; Configure.</p>"""),
@@ -350,14 +433,17 @@ public final class Guides {
 			ping HOST   traceroute HOST
 			nslookup NAME   curl URL
 			ip neigh   arp -a        the ARP cache
-			nmcli dev wifi list      (laptops)</pre>
+			nmcli dev wifi list      (laptops)
+			lp -h PRINTER FILE       print
+			telnet IP   ssh USER@IP  manage a router</pre>
 			<h3>Switch (IOS)</h3>
 			<pre>show vlan brief   show interfaces status
 			show interfaces trunk   show mac address-table
 			vlan 10 / name Sales
 			interface fa0/1 / switchport access vlan 10
 			interface gi0/1 / switchport mode trunk
-			interface fa0/5 / switchport voice vlan 20</pre>
+			interface fa0/5 / switchport voice vlan 20
+			switchport port-security   show port-security</pre>
 			<h3>Router (IOS)</h3>
 			<pre>show ip interface brief   show ip route
 			show ip nat translations   show running-config
@@ -370,7 +456,17 @@ public final class Guides {
 			access-list 1 permit NETWORK WILDCARD
 			ip nat inside source list 1 interface g0/1 overload
 			interface s0/0/0 / clock rate 64000   (DCE end)
-			encapsulation ppp   show controllers serial 0/0/0</pre>
+			encapsulation ppp   show controllers serial 0/0/0
+			ip dhcp pool LAN / network NET MASK / default-router IP
+			router rip / version 2 / network NET
+			router ospf 1 / network NET WILDCARD area 0
+			show ip protocols   show ip ospf neighbor
+			access-list 101 permit tcp any host IP eq www
+			ip access-group 101 in
+			enable secret PASS   username U secret PASS
+			line vty 0 4 / login local / transport input ssh
+			telephony-service / ephone-dn 1 / number 1001
+			show ephone   show ephone-dn summary</pre>
 			<p>On IOS you can shorten words (<code>sh ip int br</code>, <code>conf t</code>), press <code>?</code> for help,
 			and run exec commands from config mode with <code>do</code>.</p>"""));
 

@@ -17,6 +17,7 @@ public class GuideScreen extends Screen {
 	private final HtmlView view = new HtmlView();
 	private String current = "";
 	private int left, top, right, bottom;
+	private int itemH = ITEM_H;
 
 	public GuideScreen(@Nullable Screen parent) {
 		this(parent, Guides.ALL.getFirst().id());
@@ -41,6 +42,7 @@ public class GuideScreen extends Screen {
 		top = 24;
 		right = left + w;
 		bottom = top + h;
+		itemH = Math.max(10, Math.min(ITEM_H, (h - 4) / Guides.ALL.size()));
 		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose())
 			.bounds(width / 2 - 100, bottom + 4, 200, 20).build());
 	}
@@ -54,11 +56,11 @@ public class GuideScreen extends Screen {
 		int y = top + 2;
 		for (Guides.Guide guide : Guides.ALL) {
 			boolean selected = guide.id().equals(current);
-			boolean hover = mouseX >= left && mouseX < left + LIST_W && mouseY >= y && mouseY < y + ITEM_H;
-			if (selected) g.fill(left, y, left + LIST_W, y + ITEM_H, 0xFF2F4F7F);
-			else if (hover) g.fill(left, y, left + LIST_W, y + ITEM_H, 0xFF262C36);
-			g.text(font, guide.title(), left + 6, y + 4, selected ? 0xFFFFFFFF : 0xFFC8C8C8, false);
-			y += ITEM_H;
+			boolean hover = mouseX >= left && mouseX < left + LIST_W && mouseY >= y && mouseY < y + itemH;
+			if (selected) g.fill(left, y, left + LIST_W, y + itemH, 0xFF2F4F7F);
+			else if (hover) g.fill(left, y, left + LIST_W, y + itemH, 0xFF262C36);
+			g.text(font, guide.title(), left + 6, y + (itemH - 8) / 2, selected ? 0xFFFFFFFF : 0xFFC8C8C8, false);
+			y += itemH;
 		}
 		view.render(g, font, left + LIST_W + 1, top, right - left - LIST_W - 1, bottom - top, mouseX, mouseY);
 	}
@@ -68,7 +70,7 @@ public class GuideScreen extends Screen {
 		if (super.mouseClicked(event, doubleClick)) return true;
 		double mx = event.x(), my = event.y();
 		if (mx >= left && mx < left + LIST_W && my >= top + 2) {
-			int i = (int) ((my - top - 2) / ITEM_H);
+			int i = (int) ((my - top - 2) / itemH);
 			if (i >= 0 && i < Guides.ALL.size()) {
 				show(Guides.ALL.get(i).id());
 				return true;

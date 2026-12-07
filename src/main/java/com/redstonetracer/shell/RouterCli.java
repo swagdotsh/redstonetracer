@@ -36,10 +36,8 @@ public final class RouterCli {
 			"Static route: ip route <network> <mask> <next-hop>", (c, out) -> ipRoute(c.device(), c.args(), true, out))
 		.add(IosCli.CONFIGURE, "no ip route " + IosCli.ARG + " " + IosCli.ARG + " " + IosCli.ARG,
 			"Remove a static route", (c, out) -> ipRoute(c.device(), c.args(), false, out))
-		.add(IosCli.CONFIGURE, "access-list " + IosCli.ARG + " " + IosCli.ARG + " " + IosCli.ARG,
-			"Standard ACL: access-list 1 permit 192.168.1.0 0.0.0.255 (or any, or host <ip>)",
-			(c, out) -> accessList(c.device(), c.args(), out))
-		.add(IosCli.CONFIGURE, "access-list " + IosCli.ARG + " " + IosCli.ARG + " " + IosCli.ARG + " " + IosCli.ARG, "",
+		.add(IosCli.CONFIGURE, "access-list " + IosCli.ARG + " " + IosCli.ARG + " " + IosCli.REST,
+			"ACL: access-list 1 permit 192.168.1.0 0.0.0.255, or access-list 101 deny tcp any host 10.0.0.5 eq www",
 			(c, out) -> accessList(c.device(), c.args(), out))
 		.add(IosCli.CONFIGURE, "no access-list " + IosCli.ARG, "Delete an access list", (c, out) -> {
 			Integer n = aclNumber(c.args()[2], out);
@@ -56,6 +54,14 @@ public final class RouterCli {
 		.add(Mode.PRIVILEGED, "clear ip nat translation *", "Forget dynamic NAT translations", (c, out) -> c.device().clearTranslations())
 		.add(IosCli.EXEC, "show ip nat translations", "Live NAT translations", (c, out) -> showNatTranslations(c.device(), out))
 		.add(IosCli.EXEC, "show access-lists", "Access lists", (c, out) -> showAccessLists(c.device(), out))
+		.add(IosCli.EXEC, "show access-lists " + IosCli.ARG, "", (c, out) -> showAccessLists(c.device(), out))
+		.add(Mode.PRIVILEGED, "clear access-list counters", "Reset the match counters", (c, out) -> c.device().clearAclCounters())
+		.add(IosCli.INTERFACE, "ip access-group " + IosCli.ARG + " " + IosCli.ARG, "Filter traffic: ip access-group 101 in (or out)",
+			(c, out) -> accessGroup(c.device(), c.args()[2], c.args()[3], true, out))
+		.add(IosCli.INTERFACE, "no ip access-group " + IosCli.ARG + " " + IosCli.ARG, "Stop filtering",
+			(c, out) -> accessGroup(c.device(), c.args()[3], c.args()[4], false, out))
+		.add(IosCli.INTERFACE, "no ip access-group " + IosCli.ARG, "",
+			(c, out) -> accessGroup(c.device(), "0", c.args()[3], false, out))
 		.add(Mode.CONFIG_SUBIF, "encapsulation dot1Q " + IosCli.ARG, "Tag this sub-interface with a VLAN: encapsulation dot1Q 10",
 			(c, out) -> encapsulation(c.device(), c.args()[2], out))
 		.add(IosCli.INTERFACE, "ip address " + IosCli.ARG + " " + IosCli.ARG, "Set the address: ip address <ip> <mask>",
@@ -262,7 +268,7 @@ public final class RouterCli {
 			return;
 		}
 		for (Telephony.Ephone e : t.ephones) {
-			out.add("ephone-" + e.id() + " Mac:" + Mac.cisco(e.mac()) + " TCP socket:[" + (e.id() + 1) + "] activeLine:0 REGISTERED");
+			out.add("ephone-" + e.id() + " Mac:" + Mac.dotted(e.mac()) + " TCP socket:[" + (e.id() + 1) + "] activeLine:0 REGISTERED");
 			out.add("  button 1: dn " + e.dn() + "  number " + t.numberOf(e) + " CH1   IDLE");
 			out.add("");
 		}
@@ -291,6 +297,128 @@ public final class RouterCli {
 		out.add("max-ephones " + t.maxEphones + "  (" + t.ephones.size() + " registered)");
 		out.add("max-dn " + t.maxDn + "  (" + t.dns.size() + " configured)");
 		out.add(t.autoFrom > 0 ? "auto assign " + t.autoFrom + " to " + t.autoTo : "auto assign (not set)");
+	}
+
+	static {
+		CLI.add(IosCli.CONFIGURE, "ip dhcp pool " + IosCli.ARG, "Create a DHCP pool on this router, e.g. ip dhcp pool LAN", (c, out) -> {
+			c.device().editPool(c.args()[3]);
+			c.device().setMode(Mode.CONFIG_DHCP);
+		});
+		CLI.add(IosCli.CONFIGURE, "no ip dhcp pool " + IosCli.ARG, "Delete a DHCP pool", (c, out) -> {
+			if (!c.device().removePool(c.args()[4])) out.add("% Pool " + c.args()[4] + " doesn't exist");
+		});
+		CLI.add(IosCli.CONFIGURE, "ip dhcp excluded-address " + IosCli.ARG, "Never hand out this address", (c, out) ->
+			excludedAddress(c.device(), c.args()[3], c.args()[3], true, out));
+		CLI.add(IosCli.CONFIGURE, "ip dhcp excluded-address " + IosCli.ARG + " " + IosCli.ARG,
+			"Never hand out a range: ip dhcp excluded-address 192.168.1.1 192.168.1.10", (c, out) ->
+			excludedAddress(c.device(), c.args()[3], c.args()[4], true, out));
+		CLI.add(IosCli.CONFIGURE, "no ip dhcp excluded-address " + IosCli.ARG, "", (c, out) ->
+			excludedAddress(c.device(), c.args()[4], c.args()[4], false, out));
+		CLI.add(IosCli.CONFIGURE, "no ip dhcp excluded-address " + IosCli.ARG + " " + IosCli.ARG, "Hand a range out again", (c, out) ->
+			excludedAddress(c.device(), c.args()[4], c.args()[5], false, out));
+		CLI.add(IosCli.CONFIGURE, "service dhcp", "Turn the DHCP server on (default)", (c, out) -> c.device().setDhcpService(true));
+		CLI.add(IosCli.CONFIGURE, "no service dhcp", "Turn the DHCP server off", (c, out) -> c.device().setDhcpService(false));
+		CLI.add(Mode.CONFIG_DHCP, "network " + IosCli.ARG + " " + IosCli.ARG, "Addresses to lease: network 192.168.1.0 255.255.255.0",
+			(c, out) -> {
+				RouterBlockEntity.DhcpPool pool = c.device().editingPool();
+				Integer net = Ipv4.parse(c.args()[1]);
+				int prefix = c.args()[2].startsWith("/") ? parsePrefix(c.args()[2].substring(1)) : Ipv4.prefixOf(c.args()[2]);
+				if (pool == null) return;
+				if (net == null || prefix < 0 || prefix > 30) {
+					out.add("% Invalid network or mask");
+					return;
+				}
+				pool.network = Ipv4.format(Ipv4.network(net, prefix));
+				pool.prefix = prefix;
+				c.device().setChanged();
+			});
+		CLI.add(Mode.CONFIG_DHCP, "default-router " + IosCli.ARG, "Gateway handed to clients: default-router 192.168.1.1",
+			(c, out) -> poolField(c.device(), c.args()[1], out, (p, v) -> p.defaultRouter = v));
+		CLI.add(Mode.CONFIG_DHCP, "dns-server " + IosCli.ARG, "DNS server handed to clients: dns-server 8.8.8.8",
+			(c, out) -> poolField(c.device(), c.args()[1], out, (p, v) -> p.dns = v));
+		CLI.add(Mode.CONFIG_DHCP, "domain-name " + IosCli.ARG, "Domain handed to clients", (c, out) -> {
+			RouterBlockEntity.DhcpPool pool = c.device().editingPool();
+			if (pool != null) {
+				pool.domain = c.args()[1];
+				c.device().setChanged();
+			}
+		});
+		CLI.add(Mode.CONFIG_DHCP, "no default-router", "", (c, out) -> poolField(c.device(), "", out, (p, v) -> p.defaultRouter = v));
+		CLI.add(Mode.CONFIG_DHCP, "no dns-server", "", (c, out) -> poolField(c.device(), "", out, (p, v) -> p.dns = v));
+		CLI.add(Mode.CONFIG_DHCP, "lease " + IosCli.REST, "(Leases here never expire)", (c, out) -> {});
+		CLI.add(IosCli.EXEC, "show ip dhcp binding", "Addresses this router has leased", (c, out) -> showDhcpBinding(c.device(), out));
+		CLI.add(IosCli.EXEC, "show ip dhcp pool", "DHCP pools and how full they are", (c, out) -> showDhcpPool(c.device(), out));
+		CLI.add(Mode.PRIVILEGED, "clear ip dhcp binding *", "Forget every lease", (c, out) -> c.device().clearBindings());
+	}
+
+	private static int parsePrefix(String s) {
+		try {
+			return Integer.parseInt(s);
+		} catch (NumberFormatException e) {
+			return -1;
+		}
+	}
+
+	private static void poolField(RouterBlockEntity r, String value, List<String> out,
+								  java.util.function.BiConsumer<RouterBlockEntity.DhcpPool, String> set) {
+		RouterBlockEntity.DhcpPool pool = r.editingPool();
+		if (pool == null) return;
+		if (!value.isEmpty() && !Ipv4.isValid(value)) {
+			out.add("% Invalid address");
+			return;
+		}
+		set.accept(pool, value);
+		r.setChanged();
+	}
+
+	private static void excludedAddress(RouterBlockEntity r, String start, String end, boolean add, List<String> out) {
+		if (!Ipv4.isValid(start) || !Ipv4.isValid(end)) {
+			out.add("% Invalid address");
+			return;
+		}
+		RouterBlockEntity.Excluded range = new RouterBlockEntity.Excluded(start, end);
+		if (Integer.toUnsignedLong(Ipv4.parse(start)) > Integer.toUnsignedLong(Ipv4.parse(end))) {
+			out.add("% The first address must come before the last one");
+		} else if (add) {
+			r.addExcluded(range);
+		} else if (!r.removeExcluded(range)) {
+			out.add("% That range isn't excluded");
+		}
+	}
+
+	private static void showDhcpBinding(RouterBlockEntity r, List<String> out) {
+		out.add("IP address       Client-ID/Hardware address  Lease expiration   Type       Host");
+		for (RouterBlockEntity.Binding b : r.getDhcpBindings().values()) {
+			out.add(String.format("%-16s %-27s %-18s %-10s %s", b.ip(), Mac.dotted(b.mac()), "Infinite", "Automatic", b.hostname()));
+		}
+	}
+
+	private static void showDhcpPool(RouterBlockEntity r, List<String> out) {
+		if (r.getDhcpPools().isEmpty()) {
+			out.add("(No pools. Example: ip dhcp pool LAN, then network 192.168.1.0 255.255.255.0)");
+			return;
+		}
+		if (!r.isDhcpService()) out.add("% The DHCP service is off (service dhcp turns it on)");
+		for (RouterBlockEntity.DhcpPool p : r.getDhcpPools().values()) {
+			long leased = r.getDhcpBindings().values().stream().filter(b -> p.covers(b.ip())).count();
+			out.add("");
+			out.add("Pool " + p.name + " :");
+			out.add(" Network            : " + (p.prefix < 0 ? "(not set)" : p.network + "/" + p.prefix));
+			out.add(" Default router     : " + (p.defaultRouter.isEmpty() ? "(not set)" : p.defaultRouter));
+			out.add(" DNS server         : " + (p.dns.isEmpty() ? "(not set)" : p.dns));
+			out.add(" Total addresses    : " + r.poolSize(p));
+			out.add(" Leased addresses   : " + leased);
+		}
+	}
+
+	static {
+		SecurityCli.register(CLI);
+		RoutingCli.register(CLI);
+	}
+
+	static String learnedLine(RouterBlockEntity r, com.redstonetracer.net.DynamicRouting.Learned l) {
+		return String.format("%-9s%s/%d [%d/%d] via %s, 00:00:%02d, %s", l.code(), l.network(), l.prefix(), l.distance(), l.metric(),
+			l.nextHop(), 5 + Math.floorMod(l.network().hashCode(), 20), r.fullIfaceName(l.iface()));
 	}
 
 	public static ShellResult execute(RouterBlockEntity router, String line) {
@@ -349,15 +477,117 @@ public final class RouterCli {
 		return null;
 	}
 
+	private static Integer anyAclNumber(String text, List<String> out) {
+		try {
+			int n = Integer.parseInt(text);
+			if (n >= 1 && n <= 199) return n;
+		} catch (NumberFormatException ignored) {
+		}
+		out.add("% Access lists are numbered 1 to 99 (standard) or 100 to 199 (extended)");
+		return null;
+	}
+
+	private static void accessGroup(RouterBlockEntity r, String number, String dir, boolean add, List<String> out) {
+		String d = dir.toLowerCase(java.util.Locale.ROOT);
+		if (!d.equals("in") && !d.equals("out")) {
+			out.add("% Use in or out");
+			return;
+		}
+		int n = 0;
+		if (add) {
+			Integer parsed = anyAclNumber(number, out);
+			if (parsed == null) return;
+			n = parsed;
+		}
+		r.setAccessGroup(r.getEditingPort(), d.equals("in"), n);
+		if (add && !r.getAccessLists().containsKey(n)) out.add("% Note: access list " + n + " doesn't exist yet, so everything is allowed");
+	}
+
+	private record Spec(String address, String wildcard, int next) {}
+
+	private static Spec spec(String[] t, int i) {
+		if (i >= t.length) return null;
+		String w = t[i].toLowerCase(java.util.Locale.ROOT);
+		if (w.equals("any")) return new Spec("0.0.0.0", "255.255.255.255", i + 1);
+		if (w.equals("host")) return i + 1 < t.length && Ipv4.isValid(t[i + 1]) ? new Spec(t[i + 1], "0.0.0.0", i + 2) : null;
+		if (!Ipv4.isValid(t[i])) return null;
+		if (i + 1 < t.length && Ipv4.isValid(t[i + 1])) return new Spec(t[i], t[i + 1], i + 2);
+		return new Spec(t[i], "0.0.0.0", i + 1);
+	}
+
+	private static void extendedAcl(RouterBlockEntity r, int n, boolean permit, String[] t, List<String> out) {
+		String usage = "% Example: access-list " + n + " permit tcp 192.168.1.0 0.0.0.255 host 10.0.0.5 eq www";
+		String proto = t[3].toLowerCase(java.util.Locale.ROOT);
+		if (!List.of("ip", "tcp", "udp", "icmp").contains(proto)) {
+			out.add("% Protocol must be ip, tcp, udp or icmp");
+			return;
+		}
+		Spec src = spec(t, 4);
+		if (src == null) {
+			out.add(usage);
+			return;
+		}
+		int i = src.next();
+		int srcPort = -1;
+		boolean ports = proto.equals("tcp") || proto.equals("udp");
+		if (ports && i + 1 < t.length && t[i].equalsIgnoreCase("eq")) {
+			srcPort = RouterBlockEntity.AclEntry.portNumber(t[i + 1]);
+			if (srcPort < 0) {
+				out.add("% Unknown port " + t[i + 1]);
+				return;
+			}
+			i += 2;
+		}
+		Spec dst = spec(t, i);
+		if (dst == null) {
+			out.add(usage);
+			return;
+		}
+		i = dst.next();
+		int dstPort = -1;
+		if (ports && i + 1 < t.length && t[i].equalsIgnoreCase("eq")) {
+			dstPort = RouterBlockEntity.AclEntry.portNumber(t[i + 1]);
+			if (dstPort < 0) {
+				out.add("% Unknown port " + t[i + 1]);
+				return;
+			}
+			i += 2;
+		}
+		boolean established = false;
+		if (i < t.length && t[i].equalsIgnoreCase("established") && proto.equals("tcp")) {
+			established = true;
+			i++;
+		}
+		if (i < t.length) {
+			out.add("% Didn't understand \"" + t[i] + "\". Only eq ports and established are supported.");
+			return;
+		}
+		r.addAclEntry(n, new RouterBlockEntity.AclEntry(permit, src.address(), src.wildcard(), proto, srcPort, dst.address(), dst.wildcard(),
+			dstPort, established));
+	}
+
 	private static void accessList(RouterBlockEntity r, String[] args, List<String> out) {
-		Integer n = aclNumber(args[1], out);
+		Integer n = anyAclNumber(args[1], out);
 		if (n == null) return;
 		String action = args[2].toLowerCase(java.util.Locale.ROOT);
+		if (action.equals("remark")) return;
 		boolean permit;
 		if ("permit".startsWith(action)) permit = true;
 		else if ("deny".startsWith(action)) permit = false;
 		else {
 			out.add("% Use permit or deny");
+			return;
+		}
+		if (n >= 100) {
+			if (args.length < 5) {
+				out.add("% Example: access-list " + n + " permit tcp any host 10.0.0.5 eq www");
+				return;
+			}
+			extendedAcl(r, n, permit, args, out);
+			return;
+		}
+		if (args.length > 5) {
+			out.add("% Standard lists only match the source. For more, use an extended list (100-199).");
 			return;
 		}
 		String address, wildcard;
@@ -501,12 +731,12 @@ public final class RouterCli {
 	}
 
 	private static void showIpRoute(RouterBlockEntity r, List<String> out) {
-		out.add("Codes: L - local, C - connected, S - static, * - candidate default");
+		out.add("Codes: L - local, C - connected, S - static, R - RIP, O - OSPF, * - candidate default");
 		out.add("");
-		StaticRoute defaultRoute = r.getStaticRoutes().stream()
-			.filter(s -> s.prefix() == 0 && r.isUsable(s)).findFirst().orElse(null);
-		out.add(defaultRoute == null ? "Gateway of last resort is not set"
-			: "Gateway of last resort is " + defaultRoute.nextHop() + " to network 0.0.0.0");
+		IpDevice.Route gateway = r.route("0.0.0.0");
+		boolean hasDefault = r.hasUsableDefault() || com.redstonetracer.net.DynamicRouting.routes(r).stream().anyMatch(l -> l.prefix() == 0);
+		out.add(!hasDefault || gateway == null ? "Gateway of last resort is not set"
+			: "Gateway of last resort is " + gateway.nextHop() + " to network 0.0.0.0");
 		out.add("");
 
 		record Line(int network, int prefix, String text) {}
@@ -525,6 +755,12 @@ public final class RouterCli {
 			lines.add(new Line(Ipv4.parse(s.network()), s.prefix(),
 				String.format("%s    %s/%d [1/0] via %s", code, s.network(), s.prefix(), s.nextHop())));
 		}
+		for (com.redstonetracer.net.DynamicRouting.Learned l : com.redstonetracer.net.DynamicRouting.routes(r)) {
+			if (r.connectedTo(l.network(), l.prefix())) continue;
+			if (r.getStaticRoutes().stream().anyMatch(s -> s.prefix() == l.prefix() && s.network().equals(l.network()) && r.isUsable(s))) continue;
+			if (r.connectedPortFor(l.nextHop()) < 0) continue;
+			lines.add(new Line(Ipv4.parse(l.network()), l.prefix(), learnedLine(r, l)));
+		}
 		lines.sort(Comparator.comparingLong((Line l) -> Integer.toUnsignedLong(l.network())).thenComparingInt(Line::prefix));
 		for (Line l : lines) out.add(l.text());
 	}
@@ -533,12 +769,12 @@ public final class RouterCli {
 		out.add("Protocol  Address          Age (min)  Hardware Addr   Type   Interface");
 		for (int port = 0; port < r.ifaceCount(); port++) {
 			if (r.interfaceUp(port)) {
-				out.add(String.format("Internet  %-16s %9s  %-15s ARPA   %s", r.ipOn(port), "-", Mac.cisco(r.macOn(port)), r.fullIfaceName(port)));
+				out.add(String.format("Internet  %-16s %9s  %-15s ARPA   %s", r.ipOn(port), "-", Mac.dotted(r.macOn(port)), r.fullIfaceName(port)));
 			}
 		}
 		for (Map.Entry<String, RouterBlockEntity.ArpEntry> e : r.getArp().entrySet()) {
 			int index = e.getValue().port();
-			out.add(String.format("Internet  %-16s %9s  %-15s ARPA   %s", e.getKey(), "0", Mac.cisco(e.getValue().mac()),
+			out.add(String.format("Internet  %-16s %9s  %-15s ARPA   %s", e.getKey(), "0", Mac.dotted(e.getValue().mac()),
 				index < r.ifaceCount() ? r.fullIfaceName(index) : "?"));
 		}
 	}
@@ -547,14 +783,17 @@ public final class RouterCli {
 		out.add("Redstone Tracer IOS Software, RT-1941 Software, Version 1.0");
 		out.add(RouterBlockEntity.GIG_PORTS + " Gigabit Ethernet interfaces");
 		out.add(RouterBlockEntity.SERIAL_PORTS + " Low-speed serial(sync/async) network interface(s)");
-		out.add("Base ethernet MAC Address : " + Mac.cisco(r.getMac()));
+		out.add("Base ethernet MAC Address : " + Mac.dotted(r.getMac()));
 	}
 
 	private static void showRunningConfig(RouterBlockEntity r, List<String> out) {
 		out.add("Building configuration...");
 		out.add("");
+		if (r.security().encryptPasswords) out.add("service password-encryption");
 		out.add("hostname " + r.getHostname());
 		out.add("!");
+		r.security().globalConfig().forEach(out::add);
+		if (!r.security().globalConfig().isEmpty()) out.add("!");
 		for (int index = 0; index < r.ifaceCount(); index++) {
 			RouterBlockEntity.Interface i = r.iface(index);
 			out.add("interface " + r.fullIfaceName(index));
@@ -564,10 +803,22 @@ public final class RouterCli {
 			if (!i.helper.isEmpty()) out.add(" ip helper-address " + i.helper);
 			if (i.nat == RouterBlockEntity.NatSide.INSIDE) out.add(" ip nat inside");
 			if (i.nat == RouterBlockEntity.NatSide.OUTSIDE) out.add(" ip nat outside");
+			if (i.aclIn != 0) out.add(" ip access-group " + i.aclIn + " in");
+			if (i.aclOut != 0) out.add(" ip access-group " + i.aclOut + " out");
 			if (RouterBlockEntity.isSerial(index) && i.clockRate > 0) out.add(" clock rate " + i.clockRate);
 			if (i.shutdown) out.add(" shutdown");
 			out.add("!");
 		}
+		r.getExcludedAddresses().forEach(e -> out.add("ip dhcp excluded-address " + e.start() + (e.start().equals(e.end()) ? "" : " " + e.end())));
+		for (RouterBlockEntity.DhcpPool p : r.getDhcpPools().values()) {
+			out.add("ip dhcp pool " + p.name);
+			if (p.prefix >= 0) out.add(" network " + p.network + " " + Ipv4.format(Ipv4.maskOf(p.prefix)));
+			if (!p.defaultRouter.isEmpty()) out.add(" default-router " + p.defaultRouter);
+			if (!p.dns.isEmpty()) out.add(" dns-server " + p.dns);
+			if (!p.domain.isEmpty()) out.add(" domain-name " + p.domain);
+			out.add("!");
+		}
+		if (!r.isDhcpService()) out.add("no service dhcp");
 		for (RouterBlockEntity.NatOverload n : r.getNatOverloads()) {
 			out.add("ip nat inside source list " + n.acl() + " interface " + n.iface() + " overload");
 		}
@@ -582,7 +833,9 @@ public final class RouterCli {
 			for (RouterBlockEntity.AclEntry e : entries) out.add("access-list " + n + (e.permit() ? " permit " : " deny ") + e.describe());
 		});
 		out.add("!");
+		r.routing().runningConfig().forEach(out::add);
 		r.getTelephony().runningConfig().forEach(out::add);
+		r.security().lineConfig().forEach(out::add);
 		out.add("end");
 	}
 
@@ -601,14 +854,15 @@ public final class RouterCli {
 
 	private static void showAccessLists(RouterBlockEntity r, List<String> out) {
 		if (r.getAccessLists().isEmpty()) {
-			out.add("(No access lists. Example: access-list 1 permit 192.168.1.0 0.0.0.255)");
+			out.add("(No access lists. Example: access-list 1 permit 192.168.1.0 0.0.0.255, or access-list 101 deny tcp any any eq telnet)");
 			return;
 		}
 		r.getAccessLists().forEach((n, entries) -> {
-			out.add("Standard IP access list " + n);
+			out.add((n >= 100 ? "Extended" : "Standard") + " IP access list " + n);
 			int seq = 10;
 			for (RouterBlockEntity.AclEntry e : entries) {
-				out.add("    " + seq + " " + (e.permit() ? "permit " : "deny ") + e.describe());
+				int hits = r.aclHits(n, e);
+				out.add("    " + seq + " " + (e.permit() ? "permit " : "deny ") + e.describe() + (hits > 0 ? " (" + hits + " match" + (hits == 1 ? ")" : "es)") : ""));
 				seq += 10;
 			}
 		});

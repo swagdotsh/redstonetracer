@@ -18,7 +18,7 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import org.jspecify.annotations.Nullable;
 
-public class ServerBlockEntity extends PcBlockEntity implements ServiceHost {
+public class ServerBlockEntity extends PcBlockEntity implements ServiceHost, com.redstonetracer.net.DhcpServer {
 	@Override
 	public int portSpeed(int port) {
 		return 1000;
@@ -46,8 +46,6 @@ public class ServerBlockEntity extends PcBlockEntity implements ServiceHost {
 			Codec.STRING.fieldOf("Hostname").forGetter(Lease::hostname)
 		).apply(i, Lease::new));
 	}
-
-	public record Offer(String ip, int prefix, String router, String dns) {}
 
 	private boolean dhcpRunning = false;
 	private final List<DhcpPool> pools = new ArrayList<>();
@@ -97,10 +95,19 @@ public class ServerBlockEntity extends PcBlockEntity implements ServiceHost {
 		return removed;
 	}
 
-	public @Nullable Offer allocate(String clientMac, String clientHostname, @Nullable String relayAddress) {
+	@Override
+	public boolean hasLease(String mac) {
+		return leases.containsKey(mac);
+	}
+
+	@Override
+	public void releaseLease(String mac) {
+		release(mac);
+	}
+
+	@Override
+	public @Nullable Offer offer(String clientMac, String clientHostname, String subnetKey) {
 		if (!dhcpRunning) return null;
-		String subnetKey = relayAddress != null ? relayAddress : (hasAddress() ? getIpAddress() : null);
-		if (subnetKey == null) return null;
 		DhcpPool pool = pools.stream().filter(p -> p.covers(subnetKey)).findFirst().orElse(null);
 		if (pool == null) return null;
 

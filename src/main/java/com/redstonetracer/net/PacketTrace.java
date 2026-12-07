@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 
 public final class PacketTrace {
 	public enum Protocol {
-		ICMP(0xFFE14D), DHCP(0x55E07A), DNS(0xC07CFF), HTTP(0x4DA6FF), MAIL(0xFF9A3D), FTP(0x3DE0D8), PRINT(0xB8C4D6), VOIP(0xFF6FB5), TCP(0xFFFFFF);
+		ICMP(0xFFE14D), DHCP(0x55E07A), DNS(0xC07CFF), HTTP(0x4DA6FF), MAIL(0xFF9A3D), FTP(0x3DE0D8), PRINT(0xB8C4D6), VOIP(0xFF6FB5), TELNET(0x9CE65C), SSH(0x2FBF71), TCP(0xFFFFFF);
 
 		public final int color;
 
@@ -36,6 +36,10 @@ public final class PacketTrace {
 		flights = null;
 		protocol = null;
 		return result;
+	}
+
+	public static @Nullable Protocol current() {
+		return protocol;
 	}
 
 	public static <T> T as(Protocol p, Supplier<T> body) {

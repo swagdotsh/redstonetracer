@@ -20,7 +20,12 @@ public final class Mac {
 		return sb.toString();
 	}
 
-	public static String cisco(String mac) {
+	public static @org.jspecify.annotations.Nullable String parse(String text) {
+		String hex = text.toLowerCase(java.util.Locale.ROOT).replaceAll("[.:-]", "");
+		return hex.matches("[0-9a-f]{12}") ? hex : null;
+	}
+
+	public static String dotted(String mac) {
 		if (mac == null || mac.length() < 12) return "";
 		return mac.substring(0, 4) + "." + mac.substring(4, 8) + "." + mac.substring(8, 12);
 	}

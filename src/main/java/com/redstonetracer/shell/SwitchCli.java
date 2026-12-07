@@ -1,5 +1,6 @@
 package com.redstonetracer.shell;
 
+import com.redstonetracer.service.PortSecurity;
 import com.redstonetracer.block.entity.SwitchBlockEntity;
 import com.redstonetracer.block.entity.SwitchBlockEntity.MacEntry;
 import com.redstonetracer.net.Mac;
@@ -71,6 +72,142 @@ public final class SwitchCli {
 			CLI.add(IosCli.CONFIGURE, pattern.toString(), words == 1 ? "Configure a port (interface fa0/1) or several (interface range fa0/1 - 12)" : "",
 				(c, out) -> selectInterface(c.device(), c.args(), out));
 		}
+	}
+
+	static {
+		SecurityCli.register(CLI);
+		CLI.add(IosCli.INTERFACE, "switchport port-security", "Only let known MAC addresses use this port", (c, out) ->
+			eachSecure(c.device(), out, ps -> ps.enabled = true));
+		CLI.add(IosCli.INTERFACE, "no switchport port-security", "Turn port security off", (c, out) ->
+			eachSecure(c.device(), out, PortSecurity::disable));
+		CLI.add(IosCli.INTERFACE, "switchport port-security maximum " + IosCli.ARG, "How many MACs may use the port, e.g. maximum 2",
+			(c, out) -> {
+				int max;
+				try {
+					max = Integer.parseInt(c.args()[3]);
+				} catch (NumberFormatException e) {
+					max = -1;
+				}
+				if (max < 1 || max > 132) {
+					out.add("% Maximum goes from 1 to 132");
+					return;
+				}
+				int value = max;
+				eachSecure(c.device(), out, ps -> ps.maximum = value);
+			});
+		CLI.add(IosCli.INTERFACE, "switchport port-security mac-address sticky", "Remember the MACs it learns (saved in the config)",
+			(c, out) -> eachSecure(c.device(), out, ps -> ps.setSticky(true)));
+		CLI.add(IosCli.INTERFACE, "no switchport port-security mac-address sticky", "Forget sticky MACs",
+			(c, out) -> eachSecure(c.device(), out, ps -> ps.setSticky(false)));
+		CLI.add(IosCli.INTERFACE, "switchport port-security mac-address " + IosCli.ARG, "Allow one MAC: mac-address 0200.1234.5678",
+			(c, out) -> {
+				String mac = Mac.parse(c.args()[3]);
+				if (mac == null) {
+					out.add("% Invalid MAC address (e.g. 0200.1234.5678)");
+					return;
+				}
+				eachSecure(c.device(), out, ps -> {
+					ps.dynamicMacs.remove(mac);
+					ps.staticMacs.add(mac);
+				});
+			});
+		CLI.add(IosCli.INTERFACE, "switchport port-security mac-address sticky " + IosCli.ARG, "", (c, out) -> {
+			String mac = Mac.parse(c.args()[4]);
+			if (mac == null) {
+				out.add("% Invalid MAC address (e.g. 0200.1234.5678)");
+				return;
+			}
+			eachSecure(c.device(), out, ps -> {
+				ps.sticky = true;
+				ps.dynamicMacs.remove(mac);
+				ps.stickyMacs.add(mac);
+			});
+		});
+		CLI.add(IosCli.INTERFACE, "no switchport port-security mac-address " + IosCli.ARG, "", (c, out) -> {
+			String mac = Mac.parse(c.args()[4]);
+			if (mac != null) eachSecure(c.device(), out, ps -> {
+				ps.staticMacs.remove(mac);
+				ps.stickyMacs.remove(mac);
+			});
+		});
+		CLI.add(IosCli.INTERFACE, "switchport port-security violation " + IosCli.ARG, "What to do with a stranger: shutdown, restrict or protect",
+			(c, out) -> {
+				PortSecurity.Violation v = switch (c.args()[3].toLowerCase(java.util.Locale.ROOT)) {
+					case "shutdown" -> PortSecurity.Violation.SHUTDOWN;
+					case "restrict" -> PortSecurity.Violation.RESTRICT;
+					case "protect" -> PortSecurity.Violation.PROTECT;
+					default -> null;
+				};
+				if (v == null) out.add("% Use shutdown, restrict or protect");
+				else eachSecure(c.device(), out, ps -> ps.violation = v);
+			});
+		CLI.add(IosCli.EXEC, "show port-security", "Ports with port security", (c, out) -> showPortSecurity(c.device(), out));
+		CLI.add(IosCli.EXEC, "show port-security address", "Secure MAC addresses", (c, out) -> showSecureAddresses(c.device(), out));
+		CLI.add(IosCli.EXEC, "show port-security interface " + IosCli.ARG, "Port security on one port",
+			(c, out) -> showPortSecurityInterface(c.device(), c.args()[3], out));
+		CLI.add(Mode.PRIVILEGED, "errdisable recovery cause psecure-violation", "(Use shutdown then no shutdown to bring the port back)",
+			(c, out) -> {});
+	}
+
+	private static void eachSecure(SwitchBlockEntity sw, List<String> out, java.util.function.Consumer<PortSecurity> change) {
+		for (int port : sw.getEditingPorts()) {
+			if (sw.isTrunk(port)) {
+				out.add("% Command rejected: " + sw.fullPortName(port) + " is a trunk port.");
+				continue;
+			}
+			change.accept(sw.portSecurity(port));
+			sw.portSecurityChanged(port);
+		}
+	}
+
+	private static void showPortSecurity(SwitchBlockEntity sw, List<String> out) {
+		out.add("Secure Port  MaxSecureAddr  CurrentAddr  SecurityViolation  Security Action");
+		out.add("               (Count)       (Count)          (Count)");
+		out.add("---------------------------------------------------------------------------");
+		int total = 0;
+		for (int port = 0; port < SwitchBlockEntity.PORTS; port++) {
+			PortSecurity ps = sw.portSecurity(port);
+			if (!ps.enabled) continue;
+			total += ps.secureCount();
+			out.add(String.format("%11s %14d %12d %18d %16s", sw.portName(port), ps.maximum, ps.secureCount(), ps.violations,
+				ps.violation.name().charAt(0) + ps.violation.name().substring(1).toLowerCase(java.util.Locale.ROOT)));
+		}
+		out.add("---------------------------------------------------------------------------");
+		out.add("Total Addresses in System : " + total);
+	}
+
+	private static void showSecureAddresses(SwitchBlockEntity sw, List<String> out) {
+		out.add("          Secure Mac Address Table");
+		out.add("-----------------------------------------------------------------");
+		out.add("Vlan    Mac Address       Type                     Ports");
+		out.add("----    -----------       ----                     -----");
+		for (int port = 0; port < SwitchBlockEntity.PORTS; port++) {
+			PortSecurity ps = sw.portSecurity(port);
+			if (!ps.enabled) continue;
+			int vlan = sw.getAccessVlan(port);
+			for (String m : ps.staticMacs) out.add(String.format("%4d    %-17s %-24s %s", vlan, Mac.dotted(m), "SecureConfigured", sw.portName(port)));
+			for (String m : ps.stickyMacs) out.add(String.format("%4d    %-17s %-24s %s", vlan, Mac.dotted(m), "SecureSticky", sw.portName(port)));
+			for (String m : ps.dynamicMacs) out.add(String.format("%4d    %-17s %-24s %s", vlan, Mac.dotted(m), "SecureDynamic", sw.portName(port)));
+		}
+	}
+
+	private static void showPortSecurityInterface(SwitchBlockEntity sw, String name, List<String> out) {
+		int port = sw.parseInterface(name);
+		if (port < 0 || port >= SwitchBlockEntity.PORTS) {
+			out.add("% Invalid interface " + name);
+			return;
+		}
+		PortSecurity ps = sw.portSecurity(port);
+		String v = ps.violation.name().charAt(0) + ps.violation.name().substring(1).toLowerCase(java.util.Locale.ROOT);
+		out.add("Port Security              : " + (ps.enabled ? "Enabled" : "Disabled"));
+		out.add("Port Status                : " + (!ps.enabled ? "Secure-down" : ps.errDisabled ? "Secure-shutdown" : "Secure-up"));
+		out.add("Violation Mode             : " + v);
+		out.add("Maximum MAC Addresses      : " + ps.maximum);
+		out.add("Total MAC Addresses        : " + ps.secureCount());
+		out.add("Configured MAC Addresses   : " + ps.staticMacs.size());
+		out.add("Sticky MAC Addresses       : " + ps.stickyMacs.size());
+		out.add("Last Source Address:Vlan   : " + (ps.lastViolator.isEmpty() ? "0000.0000.0000:0" : Mac.dotted(ps.lastViolator) + ":" + sw.getAccessVlan(port)));
+		out.add("Security Violation Count   : " + ps.violations);
 	}
 
 	public static ShellResult execute(SwitchBlockEntity sw, String line) {
@@ -169,7 +306,7 @@ public final class SwitchCli {
 
 	private static void setShutdown(SwitchBlockEntity sw, boolean off, List<String> out) {
 		for (int port : sw.getEditingPorts()) {
-			if (sw.isShutdown(port) == off) continue;
+			if (sw.isShutdown(port) == off && !(sw.isErrDisabled(port) && !off)) continue;
 			sw.setShutdown(port, off);
 			String name = sw.fullPortName(port);
 			if (off) {
@@ -187,7 +324,7 @@ public final class SwitchCli {
 		out.add("Port      Status       Vlan  Duplex  Speed  Type");
 		for (int port = 0; port < SwitchBlockEntity.PORTS; port++) {
 			boolean up = sw.isLinkUp(port);
-			String status = sw.isShutdown(port) ? "disabled" : sw.isInactive(port) ? "inactive" : up ? "connected" : "notconnect";
+			String status = sw.isShutdown(port) ? "disabled" : sw.isErrDisabled(port) ? "err-disabled" : sw.isInactive(port) ? "inactive" : up ? "connected" : "notconnect";
 			String vlan = sw.isTrunk(port) ? "trunk" : String.valueOf(sw.getAccessVlan(port));
 			int speed = sw.linkSpeed(port);
 			out.add(String.format("%-9s %-12s %-5s %-7s %-6s %s", sw.portName(port), status, vlan,
@@ -247,7 +384,7 @@ public final class SwitchCli {
 		List<MacEntry> entries = new ArrayList<>(sw.getMacTable().values());
 		entries.sort(Comparator.comparingInt(MacEntry::vlan));
 		for (MacEntry e : entries) {
-			out.add(String.format("%4d    %-17s %-11s %s", e.vlan(), Mac.cisco(e.mac()), "DYNAMIC", sw.portName(e.port())));
+			out.add(String.format("%4d    %-17s %-11s %s", e.vlan(), Mac.dotted(e.mac()), "DYNAMIC", sw.portName(e.port())));
 		}
 		out.add("Total Mac Addresses for this criterion: " + entries.size());
 	}
@@ -259,14 +396,17 @@ public final class SwitchCli {
 		out.add(SwitchBlockEntity.FAST_PORTS + " FastEthernet interfaces");
 		out.add(SwitchBlockEntity.GIG_PORTS + " Gigabit Ethernet interfaces");
 		out.add(connected + " interfaces connected");
-		out.add("Base ethernet MAC Address : " + Mac.cisco(sw.getMac()));
+		out.add("Base ethernet MAC Address : " + Mac.dotted(sw.getMac()));
 	}
 
 	private static void showRunningConfig(SwitchBlockEntity sw, List<String> out) {
 		out.add("Building configuration...");
 		out.add("");
+		if (sw.security().encryptPasswords) out.add("service password-encryption");
 		out.add("hostname " + sw.getHostname());
 		out.add("!");
+		sw.security().globalConfig().forEach(out::add);
+		if (!sw.security().globalConfig().isEmpty()) out.add("!");
 		for (Map.Entry<Integer, String> v : sw.getVlans().entrySet()) {
 			if (v.getKey() == 1) continue;
 			out.add("vlan " + v.getKey());
@@ -283,9 +423,17 @@ public final class SwitchCli {
 				out.add(" switchport mode access");
 			}
 			if (sw.getVoiceVlan(port) > 0) out.add(" switchport voice vlan " + sw.getVoiceVlan(port));
+			PortSecurity ps = sw.portSecurity(port);
+			if (ps.enabled) out.add(" switchport port-security");
+			if (ps.maximum != 1) out.add(" switchport port-security maximum " + ps.maximum);
+			if (ps.sticky) out.add(" switchport port-security mac-address sticky");
+			for (String m : ps.staticMacs) out.add(" switchport port-security mac-address " + Mac.dotted(m));
+			for (String m : ps.stickyMacs) out.add(" switchport port-security mac-address sticky " + Mac.dotted(m));
+			if (ps.violation != PortSecurity.Violation.SHUTDOWN) out.add(" switchport port-security violation " + ps.violation.name().toLowerCase(java.util.Locale.ROOT));
 			if (sw.isShutdown(port)) out.add(" shutdown");
 			out.add("!");
 		}
+		sw.security().lineConfig().forEach(out::add);
 		out.add("end");
 	}
 }

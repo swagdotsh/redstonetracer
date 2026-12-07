@@ -141,12 +141,46 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 	public void setShutdown(int port, boolean off) {
 		shutdown[port] = off;
 		if (off) forgetPort(port);
+		else portSecurity[port].errDisabled = false;
 		sync();
 	}
 
 	@Override
 	public boolean isPortEnabled(int port) {
-		return port >= PORTS || !shutdown[port];
+		return port >= PORTS || (!shutdown[port] && !portSecurity[port].errDisabled);
+	}
+
+	private final com.redstonetracer.service.PortSecurity[] portSecurity = new com.redstonetracer.service.PortSecurity[PORTS];
+
+	{
+		for (int p = 0; p < PORTS; p++) portSecurity[p] = new com.redstonetracer.service.PortSecurity();
+	}
+
+	public com.redstonetracer.service.PortSecurity portSecurity(int port) { return portSecurity[port]; }
+
+	public boolean isErrDisabled(int port) { return port < PORTS && portSecurity[port].errDisabled; }
+
+	public void portSecurityChanged(int port) {
+		if (!portSecurity[port].errDisabled && !portSecurity[port].enabled) forgetPort(port);
+		sync();
+	}
+
+	@Override
+	public boolean admit(int port, String mac) {
+		if (port < 0 || port >= PORTS || trunk[port] || mac == null || mac.isEmpty()) return true;
+		switch (portSecurity[port].admit(mac)) {
+			case ALLOW -> { return true; }
+			case LEARNED -> {
+				setChanged();
+				return true;
+			}
+			case SHUTDOWN -> {
+				forgetPort(port);
+				sync();
+				return false;
+			}
+			default -> { return false; }
+		}
 	}
 
 	public TreeMap<Integer, String> getVlans() { return vlans; }
@@ -261,28 +295,40 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 
 	@Override
 	public String prompt() {
-		return IosCli.prompt(getHostname(), mode);
+		return IosCli.gatedPrompt(this, IosCli.prompt(getHostname(), mode));
 	}
+
+	private final com.redstonetracer.service.DeviceSecurity security = new com.redstonetracer.service.DeviceSecurity();
+
+	@Override
+	public com.redstonetracer.service.DeviceSecurity security() { return security; }
 
 	@Override
 	public List<String> banner() {
-		return List.of("Redstone Tracer IOS Software, RT-2960 (24 ports)", "Press ? for help.", "");
+		return IosCli.loginBanner(this, List.of("Redstone Tracer IOS Software, RT-2960 (24 ports)", "Press ? for help.", ""));
 	}
 
 	@Override
 	public void onTerminalOpened() {
 		mode = IosCli.Mode.USER;
+		security.lockConsole();
 	}
 
 	@Override
 	public ShellResult runCommand(String line) {
-		return SwitchCli.execute(this, line);
+		ShellResult gated = IosCli.gate(this, line);
+		return gated != null ? gated : SwitchCli.execute(this, line);
 	}
 
 	@Override
 	protected void loadAdditional(ValueInput input) {
 		super.loadAdditional(input);
+		input.read("Security", com.redstonetracer.service.DeviceSecurity.Saved.CODEC).ifPresentOrElse(security::load, security::reset);
 		Arrays.fill(shutdown, false);
+		for (com.redstonetracer.service.PortSecurity ps : portSecurity) ps.load(new com.redstonetracer.service.PortSecurity().save(0));
+		input.read("PortSecurity", com.redstonetracer.service.PortSecurity.Saved.CODEC.listOf()).ifPresent(list -> list.forEach(s -> {
+			if (s.port() >= 0 && s.port() < PORTS) portSecurity[s.port()].load(s);
+		}));
 		input.read("ShutdownPorts", Codec.INT.listOf()).ifPresent(list -> list.forEach(p -> {
 			if (p >= 0 && p < PORTS) shutdown[p] = true;
 		}));
@@ -300,9 +346,15 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 	@Override
 	protected void saveAdditional(ValueOutput output) {
 		super.saveAdditional(output);
+		output.store("Security", com.redstonetracer.service.DeviceSecurity.Saved.CODEC, security.save());
 		List<Integer> off = new ArrayList<>();
 		for (int p = 0; p < PORTS; p++) if (shutdown[p]) off.add(p);
 		output.store("ShutdownPorts", Codec.INT.listOf(), off);
+		List<com.redstonetracer.service.PortSecurity.Saved> secure = new ArrayList<>();
+		for (int p = 0; p < PORTS; p++) {
+			if (!portSecurity[p].isDefault() || portSecurity[p].errDisabled) secure.add(portSecurity[p].save(p));
+		}
+		output.store("PortSecurity", com.redstonetracer.service.PortSecurity.Saved.CODEC.listOf(), secure);
 		List<SavedVlan> savedVlans = new ArrayList<>();
 		vlans.forEach((id, name) -> savedVlans.add(new SavedVlan(id, name)));
 		output.store("Vlans", SavedVlan.CODEC.listOf(), savedVlans);

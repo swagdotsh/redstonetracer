@@ -121,7 +121,7 @@ public class PcConfigPanel extends SidebarPanel {
 		}
 		label(g, linkText, px + pw - 50 - font.width(linkText), py + 4, link ? GOOD : MUTED);
 		rowLabel(g, "MAC Address", px, py + ROW);
-		label(g, Mac.cisco(str(s, "mac")).toUpperCase(), px + 110, py + ROW + 4, TEXT);
+		label(g, Mac.dotted(str(s, "mac")).toUpperCase(), px + 110, py + ROW + 4, TEXT);
 		rowLabel(g, "Speed", px, py + ROW * 2);
 		int speed = s.has("speed") ? s.get("speed").getAsInt() : 0;
 		int max = s.has("maxSpeed") ? s.get("maxSpeed").getAsInt() : 100;

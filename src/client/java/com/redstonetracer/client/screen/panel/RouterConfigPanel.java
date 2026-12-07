@@ -185,7 +185,7 @@ public class RouterConfigPanel extends SidebarPanel {
 		field("mask:" + n, fx, ry + ROW, fw, serial ? "255.255.255.252" : "255.255.255.0");
 		if (serial) {
 			String encap = value("encap:" + n).isEmpty() ? "hdlc" : value("encap:" + n);
-			button(encap.equals("ppp") ? "PPP" : "HDLC (Cisco)", fx, ry + ROW * 2, 100, b -> {
+			button(encap.equals("ppp") ? "PPP" : "HDLC", fx, ry + ROW * 2, 100, b -> {
 				set("encap:" + n, encap.equals("ppp") ? "hdlc" : "ppp");
 				relayout();
 			});
@@ -309,7 +309,7 @@ public class RouterConfigPanel extends SidebarPanel {
 		String lt = linkText(i);
 		label(g, lt, px + pw - 50 - font.width(lt), py + 4, bool(i, "link") && bool(i, "up") && bool(i, "parentUp") ? GOOD : MUTED);
 		rowLabel(g, "MAC Address", px, py + ROW);
-		label(g, Mac.cisco(str(i, "mac")).toUpperCase(), px + 100, py + ROW + 4, TEXT);
+		label(g, Mac.dotted(str(i, "mac")).toUpperCase(), px + 100, py + ROW + 4, TEXT);
 		int ry = py + ROW * 2 + 4;
 		if (sub) {
 			rowLabel(g, "802.1Q VLAN", px, ry);

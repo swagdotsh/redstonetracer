@@ -30,7 +30,7 @@ public final class ServerServices {
 	private void resetDefaults(String hostname) {
 		resetWebPages(hostname);
 		ftpUsers.clear();
-		ftpUsers.put("cisco", "cisco");
+		ftpUsers.put("redstone", "redstone");
 		ftpFiles.clear();
 		ftpFiles.put("readme.txt", "Files on this FTP server can be downloaded with the FTP Client app on any PC.");
 	}
@@ -113,7 +113,7 @@ public final class ServerServices {
 		  <table border="1" cellpadding="4">
 		    <tr><th>Service</th><th>Starts</th><th>Used by</th></tr>
 		    <tr><td>HTTP</td><td>on</td><td>Web Browser, <code>curl</code></td></tr>
-		    <tr><td>FTP</td><td>on (user cisco / cisco)</td><td>FTP Client</td></tr>
+		    <tr><td>FTP</td><td>on (user redstone / redstone)</td><td>FTP Client</td></tr>
 		    <tr><td>DNS</td><td>off</td><td>every app that uses names, <code>nslookup</code></td></tr>
 		    <tr><td>Email</td><td>off</td><td>Email app</td></tr>
 		    <tr><td>DHCP</td><td>off</td><td>IP Configuration, <code>dhclient</code></td></tr>
@@ -187,6 +187,15 @@ public final class ServerServices {
 		ftpRunning = in.getBooleanOr("FtpRunning", true);
 		replace(ftpUsers, in.read("FtpUsers", Codecs.ORDERED_MAP).orElse(new LinkedHashMap<>()));
 		replace(ftpFiles, in.read("FtpFiles", Codecs.ORDERED_MAP).orElse(new LinkedHashMap<>()));
+		if ("cisco".equals(ftpUsers.get("cisco"))) {
+			LinkedHashMap<String, String> renamed = new LinkedHashMap<>();
+			ftpUsers.forEach((user, password) -> {
+				if (user.equals("cisco")) renamed.put("redstone", "redstone");
+				else renamed.put(user, password);
+			});
+			replace(ftpUsers, renamed);
+		}
+		webPages.replaceAll((page, html) -> html.replace("on (user cisco / cisco)", "on (user redstone / redstone)"));
 	}
 
 	private static void replace(Map<String, String> target, Map<String, String> source) {

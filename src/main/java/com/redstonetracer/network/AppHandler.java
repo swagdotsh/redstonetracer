@@ -907,7 +907,7 @@ public final class AppHandler {
 				JsonObject o = new JsonObject();
 				o.addProperty("port", port);
 				o.addProperty("name", sw.fullPortName(port));
-				o.addProperty("up", !sw.isShutdown(port));
+				o.addProperty("up", sw.isPortEnabled(port));
 				o.addProperty("link", sw.isLinkUp(port));
 				o.addProperty("cable", sw.link(port) != null);
 				int finalPort = port;

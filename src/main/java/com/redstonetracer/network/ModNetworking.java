@@ -78,7 +78,7 @@ public final class ModNetworking {
 				broadcastAnimation(player, device, PacketTrace.finish());
 			}
 			List<String> lines = new ArrayList<>();
-			if (!result.clear()) lines.add(typedAt + payload.line());
+			if (!result.clear()) lines.add(typedAt.endsWith("assword: ") ? typedAt.stripTrailing() : typedAt + payload.line());
 			lines.addAll(result.lines());
 			ServerPlayNetworking.send(player, new TerminalPayloads.Output(payload.pos(), lines, result.clear(), device.prompt()));
 		});

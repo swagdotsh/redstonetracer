@@ -23,7 +23,7 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import org.jspecify.annotations.Nullable;
 
-public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDevice, IosCli.Device {
+public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDevice, IosCli.Device, com.redstonetracer.net.DhcpServer {
 	public static final int GIG_PORTS = 4;
 	public static final int SERIAL_PORTS = 2;
 	public static final int PORTS = GIG_PORTS + SERIAL_PORTS;
@@ -46,6 +46,8 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 		public NatSide nat = NatSide.NONE;
 		public int clockRate = 0;
 		public String encapsulation = "hdlc";
+		public int aclIn = 0;
+		public int aclOut = 0;
 
 		Interface(int port, int sub) {
 			this.port = port;
@@ -66,23 +68,98 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 		).apply(i, StaticRoute::new));
 	}
 
-	public record AclEntry(boolean permit, String address, String wildcard) {
+	public record AclEntry(boolean permit, String address, String wildcard, String proto, int srcPort, String dst, String dstWildcard,
+						   int dstPort, boolean established) {
 		static final Codec<AclEntry> CODEC = RecordCodecBuilder.create(i -> i.group(
 			Codec.BOOL.fieldOf("Permit").forGetter(AclEntry::permit),
 			Codec.STRING.fieldOf("Address").forGetter(AclEntry::address),
-			Codec.STRING.fieldOf("Wildcard").forGetter(AclEntry::wildcard)
+			Codec.STRING.fieldOf("Wildcard").forGetter(AclEntry::wildcard),
+			Codec.STRING.optionalFieldOf("Proto", "").forGetter(AclEntry::proto),
+			Codec.INT.optionalFieldOf("SrcPort", -1).forGetter(AclEntry::srcPort),
+			Codec.STRING.optionalFieldOf("Dst", "0.0.0.0").forGetter(AclEntry::dst),
+			Codec.STRING.optionalFieldOf("DstWildcard", "255.255.255.255").forGetter(AclEntry::dstWildcard),
+			Codec.INT.optionalFieldOf("DstPort", -1).forGetter(AclEntry::dstPort),
+			Codec.BOOL.optionalFieldOf("Established", false).forGetter(AclEntry::established)
 		).apply(i, AclEntry::new));
 
-		public boolean matches(String ip) {
+		public AclEntry(boolean permit, String address, String wildcard) {
+			this(permit, address, wildcard, "", -1, "0.0.0.0", "255.255.255.255", -1, false);
+		}
+
+		public boolean extended() { return !proto.isEmpty(); }
+
+		private static boolean match(String ip, String address, String wildcard) {
 			Integer a = Ipv4.parse(ip), net = Ipv4.parse(address), wc = Ipv4.parse(wildcard);
 			if (a == null || net == null || wc == null) return false;
 			return (a & ~wc) == (net & ~wc);
 		}
 
-		public String describe() {
+		public boolean matches(String ip) {
+			return match(ip, address, wildcard);
+		}
+
+		public boolean matches(com.redstonetracer.net.Flow f) {
+			if (!extended()) return matches(f.src());
+			if (!proto.equals("ip") && !proto.equals(f.proto())) return false;
+			if (!match(f.src(), address, wildcard) || !match(f.dst(), dst, dstWildcard)) return false;
+			if (srcPort >= 0 && !(f.reply() && f.port() == srcPort)) return false;
+			if (dstPort >= 0 && !(!f.reply() && f.port() == dstPort)) return false;
+			return !established || (f.reply() && f.proto().equals("tcp"));
+		}
+
+		private static String spec(String address, String wildcard) {
 			if (wildcard.equals("255.255.255.255")) return "any";
 			if (wildcard.equals("0.0.0.0")) return "host " + address;
 			return address + " " + wildcard;
+		}
+
+		public String describe() {
+			if (!extended()) return spec(address, wildcard);
+			StringBuilder b = new StringBuilder(proto).append(' ').append(spec(address, wildcard));
+			if (srcPort >= 0) b.append(" eq ").append(portName(srcPort));
+			b.append(' ').append(spec(dst, dstWildcard));
+			if (dstPort >= 0) b.append(" eq ").append(portName(dstPort));
+			if (established) b.append(" established");
+			return b.toString();
+		}
+
+		public static String portName(int port) {
+			return switch (port) {
+				case 20 -> "ftp-data";
+				case 21 -> "ftp";
+				case 22 -> "22";
+				case 23 -> "telnet";
+				case 25 -> "smtp";
+				case 53 -> "domain";
+				case 67 -> "bootps";
+				case 68 -> "bootpc";
+				case 80 -> "www";
+				case 110 -> "pop3";
+				default -> Integer.toString(port);
+			};
+		}
+
+		public static int portNumber(String name) {
+			return switch (name.toLowerCase(java.util.Locale.ROOT)) {
+				case "ftp-data" -> 20;
+				case "ftp" -> 21;
+				case "ssh" -> 22;
+				case "telnet" -> 23;
+				case "smtp" -> 25;
+				case "domain", "dns" -> 53;
+				case "bootps" -> 67;
+				case "bootpc" -> 68;
+				case "www", "http" -> 80;
+				case "pop3" -> 110;
+				default -> {
+					try {
+						int n = Integer.parseInt(name);
+						yield n >= 0 && n <= 65535 ? n : -1;
+					} catch (NumberFormatException e) {
+						yield -1;
+					}
+				}
+			};
 		}
 	}
 
@@ -103,7 +180,7 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 	public record NatEntry(String local, String global, String outside, boolean isStatic) {}
 
 	private record SavedInterface(int port, int sub, int vlan, String ip, int prefix, boolean shutdown, String helper, String nat,
-								  int clock, String encap) {
+								  int clock, String encap, int aclIn, int aclOut) {
 		static final Codec<SavedInterface> CODEC = RecordCodecBuilder.create(i -> i.group(
 			Codec.INT.fieldOf("Port").forGetter(SavedInterface::port),
 			Codec.INT.optionalFieldOf("Sub", 0).forGetter(SavedInterface::sub),
@@ -114,7 +191,9 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 			Codec.STRING.optionalFieldOf("Helper", "").forGetter(SavedInterface::helper),
 			Codec.STRING.optionalFieldOf("Nat", "NONE").forGetter(SavedInterface::nat),
 			Codec.INT.optionalFieldOf("ClockRate", 0).forGetter(SavedInterface::clock),
-			Codec.STRING.optionalFieldOf("Encapsulation", "hdlc").forGetter(SavedInterface::encap)
+			Codec.STRING.optionalFieldOf("Encapsulation", "hdlc").forGetter(SavedInterface::encap),
+			Codec.INT.optionalFieldOf("AclIn", 0).forGetter(SavedInterface::aclIn),
+			Codec.INT.optionalFieldOf("AclOut", 0).forGetter(SavedInterface::aclOut)
 		).apply(i, SavedInterface::new));
 	}
 
@@ -126,6 +205,156 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 	}
 
 	public record ArpEntry(String mac, int port) {}
+
+	public static final class DhcpPool {
+		public final String name;
+		public String network = "";
+		public int prefix = -1;
+		public String defaultRouter = "";
+		public String dns = "";
+		public String domain = "";
+
+		public DhcpPool(String name) { this.name = name; }
+
+		public boolean covers(String ip) {
+			return prefix >= 0 && Ipv4.inSubnet(ip, network, prefix);
+		}
+	}
+
+	private record SavedPool(String name, String network, int prefix, String router, String dns, String domain) {
+		static final Codec<SavedPool> CODEC = RecordCodecBuilder.create(i -> i.group(
+			Codec.STRING.fieldOf("Name").forGetter(SavedPool::name),
+			Codec.STRING.optionalFieldOf("Network", "").forGetter(SavedPool::network),
+			Codec.INT.optionalFieldOf("Prefix", -1).forGetter(SavedPool::prefix),
+			Codec.STRING.optionalFieldOf("Router", "").forGetter(SavedPool::router),
+			Codec.STRING.optionalFieldOf("Dns", "").forGetter(SavedPool::dns),
+			Codec.STRING.optionalFieldOf("Domain", "").forGetter(SavedPool::domain)
+		).apply(i, SavedPool::new));
+	}
+
+	public record Excluded(String start, String end) {
+		static final Codec<Excluded> CODEC = RecordCodecBuilder.create(i -> i.group(
+			Codec.STRING.fieldOf("Start").forGetter(Excluded::start),
+			Codec.STRING.fieldOf("End").forGetter(Excluded::end)
+		).apply(i, Excluded::new));
+
+		public boolean contains(String ip) {
+			long a = Integer.toUnsignedLong(Ipv4.parse(ip)), s = Integer.toUnsignedLong(Ipv4.parse(start)), e = Integer.toUnsignedLong(Ipv4.parse(end));
+			return a >= s && a <= e;
+		}
+	}
+
+	public record Binding(String mac, String ip, String hostname) {
+		static final Codec<Binding> CODEC = RecordCodecBuilder.create(i -> i.group(
+			Codec.STRING.fieldOf("Mac").forGetter(Binding::mac),
+			Codec.STRING.fieldOf("Ip").forGetter(Binding::ip),
+			Codec.STRING.optionalFieldOf("Hostname", "").forGetter(Binding::hostname)
+		).apply(i, Binding::new));
+	}
+
+	private final LinkedHashMap<String, DhcpPool> dhcpPools = new LinkedHashMap<>();
+	private final List<Excluded> excludedAddresses = new ArrayList<>();
+	private final LinkedHashMap<String, Binding> dhcpBindings = new LinkedHashMap<>();
+	private boolean dhcpService = true;
+	private String editingPool = "";
+
+	public Map<String, DhcpPool> getDhcpPools() { return dhcpPools; }
+
+	public List<Excluded> getExcludedAddresses() { return excludedAddresses; }
+
+	public Map<String, Binding> getDhcpBindings() { return dhcpBindings; }
+
+	public boolean isDhcpService() { return dhcpService; }
+
+	public void setDhcpService(boolean on) {
+		dhcpService = on;
+		setChanged();
+	}
+
+	public DhcpPool editPool(String name) {
+		editingPool = name;
+		DhcpPool pool = dhcpPools.computeIfAbsent(name, DhcpPool::new);
+		setChanged();
+		return pool;
+	}
+
+	public @Nullable DhcpPool editingPool() { return dhcpPools.get(editingPool); }
+
+	public boolean removePool(String name) {
+		DhcpPool pool = dhcpPools.remove(name);
+		if (pool == null) return false;
+		dhcpBindings.values().removeIf(b -> pool.covers(b.ip()));
+		setChanged();
+		return true;
+	}
+
+	public void addExcluded(Excluded range) {
+		if (!excludedAddresses.contains(range)) excludedAddresses.add(range);
+		setChanged();
+	}
+
+	public boolean removeExcluded(Excluded range) {
+		boolean removed = excludedAddresses.remove(range);
+		if (removed) setChanged();
+		return removed;
+	}
+
+	public void clearBindings() {
+		dhcpBindings.clear();
+		setChanged();
+	}
+
+	private @Nullable DhcpPool poolFor(String subnetKey) {
+		for (DhcpPool p : dhcpPools.values()) if (p.covers(subnetKey)) return p;
+		return null;
+	}
+
+	public boolean servesDhcp(String subnetKey) {
+		return dhcpService && poolFor(subnetKey) != null;
+	}
+
+	public boolean excluded(String ip) {
+		for (Excluded e : excludedAddresses) if (e.contains(ip)) return true;
+		return false;
+	}
+
+	public int poolSize(DhcpPool pool) {
+		return pool.prefix < 0 || pool.prefix > 30 ? 0 : (1 << (32 - pool.prefix)) - 2;
+	}
+
+	@Override
+	public @Nullable Offer offer(String mac, String hostname, String subnetKey) {
+		if (!dhcpService) return null;
+		DhcpPool pool = poolFor(subnetKey);
+		if (pool == null) return null;
+		Binding existing = dhcpBindings.get(mac);
+		if (existing != null && pool.covers(existing.ip())) {
+			dhcpBindings.put(mac, new Binding(mac, existing.ip(), hostname));
+			setChanged();
+			return new Offer(existing.ip(), pool.prefix, pool.defaultRouter, pool.dns);
+		}
+		int net = Ipv4.network(Ipv4.parse(pool.network), pool.prefix);
+		long first = Integer.toUnsignedLong(net) + 1, last = Integer.toUnsignedLong(Ipv4.broadcast(net, pool.prefix)) - 1;
+		for (long a = first; a <= last; a++) {
+			String candidate = Ipv4.format((int) a);
+			if (excluded(candidate) || ownsIp(candidate) || candidate.equals(pool.defaultRouter)) continue;
+			if (dhcpBindings.values().stream().anyMatch(b -> b.ip().equals(candidate))) continue;
+			dhcpBindings.put(mac, new Binding(mac, candidate, hostname));
+			setChanged();
+			return new Offer(candidate, pool.prefix, pool.defaultRouter, pool.dns);
+		}
+		return null;
+	}
+
+	@Override
+	public boolean hasLease(String mac) {
+		return dhcpBindings.containsKey(mac);
+	}
+
+	@Override
+	public void releaseLease(String mac) {
+		if (dhcpBindings.remove(mac) != null) setChanged();
+	}
 
 	private static final int MAX_TRANSLATIONS = 64;
 
@@ -350,6 +579,36 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 		return removed;
 	}
 
+	private final Map<String, Integer> aclHits = new java.util.HashMap<>();
+
+	public int aclHits(int number, AclEntry entry) {
+		return aclHits.getOrDefault(number + "|" + entry, 0);
+	}
+
+	public void clearAclCounters() {
+		aclHits.clear();
+	}
+
+	public void setAccessGroup(int index, boolean inbound, int number) {
+		if (inbound) interfaces.get(index).aclIn = number;
+		else interfaces.get(index).aclOut = number;
+		setChanged();
+	}
+
+	public boolean aclAllows(int index, boolean inbound, com.redstonetracer.net.Flow flow) {
+		if (index < 0 || index >= interfaces.size()) return true;
+		int number = inbound ? interfaces.get(index).aclIn : interfaces.get(index).aclOut;
+		if (number == 0) return true;
+		List<AclEntry> list = accessLists.get(number);
+		if (list == null) return true;
+		for (AclEntry e : list) {
+			if (!e.matches(flow)) continue;
+			aclHits.merge(number + "|" + e, 1, Integer::sum);
+			return e.permit();
+		}
+		return false;
+	}
+
 	public boolean aclPermits(int number, String ip) {
 		List<AclEntry> list = accessLists.get(number);
 		if (list == null) return false;
@@ -522,17 +781,30 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 	public @Nullable Route route(String destination) {
 		Route best = null;
 		int bestPrefix = -1;
+		int bestDistance = Integer.MAX_VALUE;
 		int connected = connectedPortFor(destination);
 		if (connected >= 0) {
 			best = new Route(connected, destination);
 			bestPrefix = interfaces.get(connected).prefix;
+			bestDistance = 0;
 		}
 		for (StaticRoute s : staticRoutes) {
-			if (s.prefix() <= bestPrefix || !Ipv4.inSubnet(destination, s.network(), s.prefix())) continue;
+			if (!Ipv4.inSubnet(destination, s.network(), s.prefix())) continue;
+			if (s.prefix() < bestPrefix || (s.prefix() == bestPrefix && bestDistance <= 1)) continue;
 			int exit = connectedPortFor(s.nextHop());
 			if (exit < 0) continue;
 			best = new Route(exit, s.nextHop());
 			bestPrefix = s.prefix();
+			bestDistance = 1;
+		}
+		for (com.redstonetracer.net.DynamicRouting.Learned l : com.redstonetracer.net.DynamicRouting.routes(this)) {
+			if (!Ipv4.inSubnet(destination, l.network(), l.prefix())) continue;
+			if (l.prefix() < bestPrefix || (l.prefix() == bestPrefix && bestDistance <= l.distance())) continue;
+			int exit = connectedPortFor(l.nextHop());
+			if (exit < 0) continue;
+			best = new Route(exit, l.nextHop());
+			bestPrefix = l.prefix();
+			bestDistance = l.distance();
 		}
 		return best;
 	}
@@ -576,23 +848,74 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 
 	@Override
 	public String prompt() {
-		return IosCli.prompt(getHostname(), mode);
+		return IosCli.gatedPrompt(this, IosCli.prompt(getHostname(), mode));
+	}
+
+	private final com.redstonetracer.service.DeviceSecurity security = new com.redstonetracer.service.DeviceSecurity();
+
+	@Override
+	public com.redstonetracer.service.DeviceSecurity security() { return security; }
+
+	private final com.redstonetracer.service.RoutingConfig routing = new com.redstonetracer.service.RoutingConfig();
+
+	public com.redstonetracer.service.RoutingConfig routing() { return routing; }
+
+	@Override
+	public void setChanged() {
+		super.setChanged();
+		com.redstonetracer.net.DynamicRouting.invalidate();
+	}
+
+	public boolean speaks(com.redstonetracer.service.RoutingConfig.Protocol p, int iface) {
+		if (!interfaceUp(iface)) return false;
+		String ip = ipOn(iface);
+		return p == com.redstonetracer.service.RoutingConfig.Protocol.RIP ? routing.ripCovers(ip) : routing.ospfArea(ip) >= 0;
+	}
+
+	public boolean passiveOn(com.redstonetracer.service.RoutingConfig.Protocol p, int iface) {
+		return routing.passive(p).contains(fullIfaceName(iface));
+	}
+
+	public boolean connectedTo(String network, int prefix) {
+		for (int index = 0; index < interfaces.size(); index++) {
+			if (!interfaceUp(index) || interfaces.get(index).prefix != prefix) continue;
+			if (Ipv4.inSubnet(interfaces.get(index).ip, network, prefix)) return true;
+		}
+		return false;
+	}
+
+	public boolean hasUsableDefault() {
+		for (StaticRoute s : staticRoutes) if (s.prefix() == 0 && isUsable(s)) return true;
+		return false;
+	}
+
+	public String ospfRouterId() {
+		if (!routing.ospfRouterId.isEmpty()) return routing.ospfRouterId;
+		long best = -1;
+		for (Interface i : interfaces) {
+			if (!i.hasAddress()) continue;
+			long a = Integer.toUnsignedLong(Ipv4.parse(i.ip));
+			if (a > best) best = a;
+		}
+		return best < 0 ? "0.0.0.0" : Ipv4.format((int) best);
 	}
 
 	@Override
 	public List<String> banner() {
-		return List.of("Redstone Tracer IOS Software, RT-1941 Router (4 GigabitEthernet interfaces)",
-			"Interfaces start shut down: configure an address, then 'no shutdown'. Press ? for help.", "");
+		return IosCli.loginBanner(this, List.of("Redstone Tracer IOS Software, RT-1941 Router (4 GigabitEthernet interfaces)",
+			"Interfaces start shut down: configure an address, then 'no shutdown'. Press ? for help.", ""));
 	}
 
 	@Override
 	public void onTerminalOpened() {
 		mode = IosCli.Mode.USER;
+		security.lockConsole();
 	}
 
 	@Override
 	public ShellResult runCommand(String line) {
-		return RouterCli.execute(this, line);
+		ShellResult gated = IosCli.gate(this, line);
+		return gated != null ? gated : RouterCli.execute(this, line);
 	}
 
 	private boolean relinkConsole = false;
@@ -617,6 +940,10 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 	@Override
 	protected void loadAdditional(ValueInput input) {
 		super.loadAdditional(input);
+		input.read("Security", com.redstonetracer.service.DeviceSecurity.Saved.CODEC).ifPresentOrElse(security::load, security::reset);
+		routing.resetRip();
+		routing.resetOspf();
+		input.read("Routing", com.redstonetracer.service.RoutingConfig.Saved.CODEC).ifPresent(routing::load);
 		if (input.getIntOr("PortLayout", 1) < 2) {
 			Link old = link(OLD_CONSOLE);
 			if (old != null && old.cable() == com.redstonetracer.net.Cables.CableType.CONSOLE) {
@@ -641,6 +968,8 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 				i.shutdown = s.shutdown();
 				i.helper = s.helper();
 				i.clockRate = s.clock();
+				i.aclIn = s.aclIn();
+				i.aclOut = s.aclOut();
 				i.encapsulation = s.encap().equals("ppp") ? "ppp" : "hdlc";
 				try {
 					i.nat = NatSide.valueOf(s.nat());
@@ -663,15 +992,32 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 		});
 		staticNats.clear();
 		input.read("StaticNat", StaticNat.CODEC.listOf()).ifPresent(staticNats::addAll);
+		dhcpPools.clear();
+		input.read("DhcpPools", SavedPool.CODEC.listOf()).ifPresent(list -> list.forEach(p -> {
+			DhcpPool pool = new DhcpPool(p.name());
+			pool.network = p.network();
+			pool.prefix = p.prefix();
+			pool.defaultRouter = p.router();
+			pool.dns = p.dns();
+			pool.domain = p.domain();
+			dhcpPools.put(pool.name, pool);
+		}));
+		excludedAddresses.clear();
+		input.read("DhcpExcluded", Excluded.CODEC.listOf()).ifPresent(excludedAddresses::addAll);
+		dhcpBindings.clear();
+		input.read("DhcpBindings", Binding.CODEC.listOf()).ifPresent(list -> list.forEach(b -> dhcpBindings.put(b.mac(), b)));
+		dhcpService = input.getBooleanOr("DhcpService", true);
 	}
 
 	@Override
 	protected void saveAdditional(ValueOutput output) {
 		super.saveAdditional(output);
+		output.store("Security", com.redstonetracer.service.DeviceSecurity.Saved.CODEC, security.save());
+		output.store("Routing", com.redstonetracer.service.RoutingConfig.Saved.CODEC, routing.save());
 		output.putInt("PortLayout", 2);
 		List<SavedInterface> saved = new ArrayList<>();
 		for (Interface i : interfaces) {
-			saved.add(new SavedInterface(i.port, i.sub, i.vlan, i.ip, i.prefix, i.shutdown, i.helper, i.nat.name(), i.clockRate, i.encapsulation));
+			saved.add(new SavedInterface(i.port, i.sub, i.vlan, i.ip, i.prefix, i.shutdown, i.helper, i.nat.name(), i.clockRate, i.encapsulation, i.aclIn, i.aclOut));
 		}
 		output.store("Interfaces", SavedInterface.CODEC.listOf(), saved);
 		output.store("StaticRoutes", StaticRoute.CODEC.listOf(), List.copyOf(staticRoutes));
@@ -681,5 +1027,11 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 		output.store("NatOverload", NatOverload.CODEC.listOf(), List.copyOf(natOverloads));
 		output.store("Telephony", Telephony.Saved.CODEC, telephony.save());
 		output.store("StaticNat", StaticNat.CODEC.listOf(), List.copyOf(staticNats));
+		List<SavedPool> pools = new ArrayList<>();
+		dhcpPools.values().forEach(p -> pools.add(new SavedPool(p.name, p.network, p.prefix, p.defaultRouter, p.dns, p.domain)));
+		output.store("DhcpPools", SavedPool.CODEC.listOf(), pools);
+		output.store("DhcpExcluded", Excluded.CODEC.listOf(), List.copyOf(excludedAddresses));
+		output.store("DhcpBindings", Binding.CODEC.listOf(), List.copyOf(dhcpBindings.values()));
+		output.putBoolean("DhcpService", dhcpService);
 	}
 }

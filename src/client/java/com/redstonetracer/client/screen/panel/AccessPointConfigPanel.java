@@ -96,7 +96,7 @@ public class AccessPointConfigPanel extends SidebarPanel {
 				label(g, "An access point bridges its Ethernet port and the laptops that join its network.", px, ly, MUTED);
 				label(g, "Plug Port 0 into a switch, then join from a laptop's Desktop -> Wireless.", px, ly + 12, MUTED);
 				label(g, "Signal range: " + (ap.has("range") ? ap.get("range").getAsInt() : 20) + " blocks.", px, ly + 24, MUTED);
-				label(g, "MAC " + Mac.cisco(str(state(), "mac")).toUpperCase(), px, ly + 42, MUTED);
+				label(g, "MAC " + Mac.dotted(str(state(), "mac")).toUpperCase(), px, ly + 42, MUTED);
 			}
 			case PORT0 -> {
 				rowLabel(g, "Port Status", px, py);

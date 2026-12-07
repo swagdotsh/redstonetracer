@@ -17,6 +17,20 @@ import org.jspecify.annotations.Nullable;
 public final class NetworkSimulator {
 	private NetworkSimulator() {}
 
+	private static final ThreadLocal<Boolean> REPLY = ThreadLocal.withInitial(() -> false);
+
+	public static boolean isReply() { return REPLY.get(); }
+
+	public static <T> T reply(java.util.function.Supplier<T> body) {
+		boolean prev = REPLY.get();
+		REPLY.set(true);
+		try {
+			return body.get();
+		} finally {
+			REPLY.set(prev);
+		}
+	}
+
 	private record Visit(NetworkDeviceBlockEntity device, int inPort, int tag, int vlan, @Nullable BlockPos parent, int parentPort, int hops) {
 		Visit withVlan(int v) { return new Visit(device, inPort, tag, v, parent, parentPort, hops); }
 	}
@@ -41,7 +55,7 @@ public final class NetworkSimulator {
 				continue;
 			}
 			int vlan = bridge.ingressVlan(visit.inPort(), visit.tag());
-			if (vlan < 0) continue;
+			if (vlan < 0 || !bridge.admit(visit.inPort(), srcMac)) continue;
 			visit = visit.withVlan(vlan);
 			domain.visits.put(visit.device().getBlockPos(), visit);
 			bridge.learn(srcMac, vlan, visit.inPort());
@@ -82,6 +96,19 @@ public final class NetworkSimulator {
 			visit = domain.visits.get(visit.parent());
 		}
 		return path;
+	}
+
+	public record L2Peer(IpDevice device, int iface) {}
+
+	public static List<L2Peer> l2Peers(IpDevice device, int iface) {
+		List<L2Peer> out = new ArrayList<>();
+		Domain domain = flood(device.asBlockEntity(), device.physicalPort(iface), device.vlanTag(iface), device.macOn(iface));
+		for (Visit v : domain.hosts) {
+			if (!(v.device() instanceof IpDevice peer) || peer == device) continue;
+			int pi = ifaceOf(v);
+			if (pi >= 0 && peer.interfaceUp(pi)) out.add(new L2Peer(peer, pi));
+		}
+		return out;
 	}
 
 	private static int ifaceOf(Visit visit) {
@@ -137,6 +164,9 @@ public final class NetworkSimulator {
 			}
 			if (current instanceof RouterBlockEntity router && currentInIface >= 0) {
 				src = router.translateOutbound(src, dst, currentInIface, route.port());
+				if (!router.aclAllows(route.port(), false, Flow.of(src, dst))) {
+					return new Trip(Result.HOST_UNREACHABLE, null, currentInIp, routerHops, wire, src);
+				}
 			}
 
 			String outMac = current.macOn(route.port());
@@ -160,6 +190,9 @@ public final class NetworkSimulator {
 				return new Trip(Result.DROPPED, null, null, routerHops, wire, src);
 			}
 			if (next instanceof RouterBlockEntity router) {
+				if (!router.aclAllows(nextIface, true, Flow.of(src, dst))) {
+					return new Trip(Result.HOST_UNREACHABLE, null, next.ipOn(nextIface), routerHops, wire, src);
+				}
 				String inside = router.translateInbound(dst, src, nextIface);
 				if (inside != null) dst = inside;
 			}
@@ -209,7 +242,7 @@ public final class NetworkSimulator {
 		}
 
 		IpDevice target = there.reached();
-		Trip back = send(target, dst, there.srcSeen(), target.initialTtl());
+		Trip back = reply(() -> send(target, dst, there.srcSeen(), target.initialTtl()));
 		if (back.result() != Result.DELIVERED || back.reached() != src) {
 			return new Echo(EchoStatus.TIMEOUT, null, 0, 0, there.routerHops().size());
 		}
@@ -243,12 +276,12 @@ public final class NetworkSimulator {
 			case DROPPED -> { return new Connection(ConnectStatus.TIMEOUT, null); }
 			default -> { return new Connection(ConnectStatus.UNREACHABLE, null); }
 		}
-		Trip back = send(there.reached(), dst, there.srcSeen(), there.reached().initialTtl());
+		Trip back = reply(() -> send(there.reached(), dst, there.srcSeen(), there.reached().initialTtl()));
 		if (back.result() != Result.DELIVERED || back.reached() != src) return new Connection(ConnectStatus.TIMEOUT, null);
 		return new Connection(ConnectStatus.OK, there.reached());
 	}
 
-	public record DhcpPath(ServerBlockEntity server, @Nullable String relay) {}
+	public record DhcpPath(DhcpServer server, String subnetKey, String from) {}
 
 	public static List<DhcpPath> findDhcpServers(PcBlockEntity client) {
 		return PacketTrace.as(PacketTrace.Protocol.DHCP, () -> findDhcpServersImpl(client));
@@ -258,8 +291,19 @@ public final class NetworkSimulator {
 		List<DhcpPath> paths = new ArrayList<>();
 		Domain domain = flood(client, PcBlockEntity.ETH0, client.vlanTag(PcBlockEntity.ETH0), client.getMac());
 		for (Visit v : domain.hosts) {
-			if (v.device() instanceof ServerBlockEntity s && v.tag() == 0 && s.isDhcpRunning() && s.interfaceUp(PcBlockEntity.ETH0)) {
-				paths.add(new DhcpPath(s, null));
+			if (v.device() instanceof ServerBlockEntity s && v.tag() == 0 && s.isDhcpRunning() && s.interfaceUp(PcBlockEntity.ETH0)
+				&& s.hasAddress()) {
+				paths.add(new DhcpPath(s, s.getIpAddress(), s.getIpAddress()));
+				PacketTrace.record(pathTo(domain, v), false);
+			}
+		}
+		for (Visit v : domain.hosts) {
+			if (!(v.device() instanceof RouterBlockEntity router)) continue;
+			int iface = ifaceOf(v);
+			if (iface < 0) continue;
+			String own = router.ipOn(iface);
+			if (own != null && router.interfaceUp(iface) && router.servesDhcp(own)) {
+				paths.add(new DhcpPath(router, own, own));
 				PacketTrace.record(pathTo(domain, v), false);
 			}
 		}
@@ -272,9 +316,12 @@ public final class NetworkSimulator {
 			if (helper.isEmpty() || giaddr == null || !router.interfaceUp(iface)) continue;
 			PacketTrace.record(pathTo(domain, v), false);
 			Trip there = send(router, giaddr, helper, router.initialTtl());
-			if (there.result() != Result.DELIVERED || !(there.reached() instanceof ServerBlockEntity s) || !s.isDhcpRunning()) continue;
-			Trip back = send(s, giaddr, s.initialTtl());
-			if (back.result() == Result.DELIVERED && back.reached() == router) paths.add(new DhcpPath(s, giaddr));
+			if (there.result() != Result.DELIVERED) continue;
+			DhcpServer server = there.reached() instanceof ServerBlockEntity s && s.isDhcpRunning() ? s
+				: there.reached() instanceof RouterBlockEntity r && r.servesDhcp(giaddr) ? r : null;
+			if (server == null) continue;
+			Trip back = reply(() -> send(there.reached(), giaddr, there.reached().initialTtl()));
+			if (back.result() == Result.DELIVERED && back.reached() == router) paths.add(new DhcpPath(server, giaddr, giaddr));
 		}
 		return paths;
 	}
@@ -307,7 +354,7 @@ public final class NetworkSimulator {
 					return hops;
 				}
 				case DELIVERED -> {
-					Trip back = send(trip.reached(), dst, trip.srcSeen(), trip.reached().initialTtl());
+					Trip back = reply(() -> send(trip.reached(), dst, trip.srcSeen(), trip.reached().initialTtl()));
 					if (back.result() == Result.DELIVERED && back.reached() == src) {
 						hops.add(new TraceHop(ttl, TraceKind.DESTINATION, dst, time));
 						return hops;

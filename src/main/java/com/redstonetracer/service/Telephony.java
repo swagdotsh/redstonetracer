@@ -164,7 +164,7 @@ public final class Telephony {
 		for (Ephone e : ephones) {
 			out.add("ephone " + e.id());
 			out.add(" device-security-mode none");
-			out.add(" mac-address " + com.redstonetracer.net.Mac.cisco(e.mac()));
+			out.add(" mac-address " + com.redstonetracer.net.Mac.dotted(e.mac()));
 			out.add(" type 7960");
 			out.add(" button 1:" + e.dn());
 			out.add("!");
