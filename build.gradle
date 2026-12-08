@@ -8,6 +8,15 @@ repositories {
 		name = "Terraformers"
 		url = "https://maven.terraformersmc.com/releases/"
 	}
+	// Test libraries only live on Maven Central: don't look for them anywhere else.
+	exclusiveContent {
+		forRepository { mavenCentral() }
+		filter {
+			includeGroupByRegex "org\\.junit(\\..*)?"
+			includeGroup "org.opentest4j"
+			includeGroup "org.apiguardian"
+		}
+	}
 }
 
 loom {
@@ -28,6 +37,13 @@ dependencies {
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
 	implementation "com.terraformersmc:modmenu:${project.modmenu_version}"
+
+	testImplementation "net.fabricmc:fabric-loader-junit:${project.loader_version}"
+	testImplementation "org.junit.jupiter:junit-jupiter-params"
+}
+
+test {
+	useJUnitPlatform()
 }
 
 processResources {
