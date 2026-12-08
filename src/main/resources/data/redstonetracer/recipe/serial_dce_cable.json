@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "redstone",
+  "ingredients": [
+    "redstonetracer:serial_dte_cable",
+    "minecraft:clock"
+  ],
+  "result": {
+    "id": "redstonetracer:serial_dce_cable"
+  }
+}

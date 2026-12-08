@@ -49,6 +49,13 @@ public final class Guides {
 			<h3>Windows</h3>
 			<p>Right-click a device to open it. Tabs along the top: <b>Config</b> (settings, like Packet Tracer's Config tab),
 			<b>Desktop</b> (apps), <b>Services</b> (servers), and <b>Terminal</b>/<b>CLI</b>.</p>
+			<h3>Survival and multiplayer</h3>
+			<p>Everything can be crafted, mostly from <b>copper</b>, iron and redstone: open the recipe book once you have a copper
+			ingot. Ethernet cables are string + copper + string; add redstone for a cross-over cable, light blue dye for a console
+			cable, or a clock to turn a serial DTE cable into the DCE end.</p>
+			<p>Whoever places a device owns it. Click <b>Lock</b> in the device window's title bar and only you (and operators)
+			can open it, plug cables into it or break it. Telnet and SSH still work: protect those with passwords.
+			A lab board's owner can always edit it.</p>
 			<p>Next: <a href="guide:lan">build your first LAN -&gt;</a></p>"""),
 
 		guide("lan", "Your first LAN", """
@@ -433,7 +440,7 @@ public final class Guides {
 			<li>Checks don't add to ACL counters or trip port security.</li>
 			</ul>"""),
 
-		guide("anim", "Packet animations", """
+		guide("anim", "Packets & simulation", """
 			<h2>Packet animations</h2>
 			<p>Every packet a command sends runs along the cables as a glowing dot, one after another. A packet that gets
 			dropped (no route, no reply, private address on the Internet...) ends in a <b>red</b> puff where it died.</p>
@@ -450,7 +457,23 @@ public final class Guides {
 			<tr><td><b>dark green</b></td><td>SSH</td></tr>
 			<tr><td><b>white</b></td><td>other connections</td></tr>
 			</table>
-			<p>Turn them off in Mod Menu -&gt; Redstone Tracer -&gt; Configure.</p>"""),
+			<p>Turn them off in Mod Menu -&gt; Redstone Tracer -&gt; Configure.</p>
+			<h3>Simulation mode</h3>
+			<p>Press <b>K</b> to switch between realtime and simulation mode. In simulation mode packets don't fly straight away:
+			each one waits at a device, and a panel in the top-left corner says what that device does with it (which port a
+			switch sends it out of, which route a router picks, NAT, ARP) and, if it's dropped, <b>why</b>.</p>
+			<table border="1">
+			<tr><td><b>.</b></td><td>next event: the packet moves to the next device</td></tr>
+			<tr><td><b>,</b></td><td>previous event</td></tr>
+			<tr><td><b>J</b></td><td>Event List: every event, with Play, Back, Forward and Clear</td></tr>
+			<tr><td><b>K</b></td><td>back to realtime</td></tr>
+			</table>
+			<p class="note">Change the keys in Options -&gt; Controls -&gt; Redstone Tracer. Commands still finish at once, so
+			ping's output shows up before you've stepped through its packets.</p>
+			<h3>Why did it fail?</h3>
+			<p>When a ping or traceroute fails, the terminal ends with a <code>Why:</code> line, for example
+			<code>Why: PC1 has no route to 10.0.0.5: it has no default gateway</code> or
+			<code>Why: SW1 Fa0/3 is err-disabled by port security</code>. <code>tracert</code> works as well as <code>traceroute</code>.</p>"""),
 
 		guide("cheat", "Command cheat sheet", """
 			<h2>Command cheat sheet</h2>

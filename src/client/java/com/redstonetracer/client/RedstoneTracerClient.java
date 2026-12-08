@@ -26,7 +26,11 @@ public class RedstoneTracerClient implements ClientModInitializer {
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			TerminalSessions.clear();
 			PacketAnimator.clear();
+			com.redstonetracer.client.sim.Simulation.clear();
 		});
+		com.redstonetracer.client.sim.SimulationKeys.register();
+		net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(
+			com.redstonetracer.RedstoneTracer.id("simulation"), com.redstonetracer.client.sim.SimulationHud::render);
 
 		BlockEntityRenderers.register(ModBlockEntities.PC, context -> new CableRenderer<>());
 		BlockEntityRenderers.register(ModBlockEntities.SWITCH, context -> new CableRenderer<>());
@@ -38,6 +42,8 @@ public class RedstoneTracerClient implements ClientModInitializer {
 		BlockEntityRenderers.register(ModBlockEntities.IP_PHONE, context -> new CableRenderer<>());
 
 		ClientTickEvents.END_CLIENT_TICK.register(PacketAnimator::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(com.redstonetracer.client.sim.Simulation::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(com.redstonetracer.client.sim.SimulationKeys::tick);
 		ClientPlayNetworking.registerGlobalReceiver(com.redstonetracer.network.CablePayloads.OpenPicker.TYPE, (payload, context) -> {
 			try {
 				if (!com.redstonetracer.client.config.ClientConfig.askCablePort()) {
@@ -52,7 +58,8 @@ public class RedstoneTracerClient implements ClientModInitializer {
 		});
 		ClientPlayNetworking.registerGlobalReceiver(PacketAnimationPayload.TYPE, (payload, context) -> {
 			try {
-				PacketAnimator.play(payload.flights());
+				if (com.redstonetracer.client.sim.Simulation.enabled()) com.redstonetracer.client.sim.Simulation.capture(payload.flights());
+				else PacketAnimator.play(payload.flights());
 			} catch (RuntimeException e) {
 				com.redstonetracer.RedstoneTracer.LOGGER.error("Couldn't animate packets", e);
 			}

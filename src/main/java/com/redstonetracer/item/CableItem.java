@@ -66,6 +66,10 @@ public class CableItem extends Item {
 		}
 		if (level.isClientSide()) return InteractionResult.SUCCESS;
 		ItemStack stack = context.getItemInHand();
+		if (!device.ownership().canUse(player)) {
+			tell(player, device.ownership().lockedMessage(device.getHostname()));
+			return InteractionResult.SUCCESS;
+		}
 
 		if (context.isSecondaryUseActive()) {
 			List<ItemStack> cables = device.unplugAll();
@@ -167,6 +171,13 @@ public class CableItem extends Item {
 
 	public void choose(ServerPlayer player, ItemStack stack, NetworkDeviceBlockEntity device, int port) {
 		Start start = start(player.level(), stack);
+		for (NetworkDeviceBlockEntity d : start == null ? List.of(device) : List.of(device, start.device())) {
+			if (!d.ownership().canUse(player)) {
+				clearStart(stack);
+				tell(player, d.ownership().lockedMessage(d.getHostname()));
+				return;
+			}
+		}
 		if (port == CablePayloads.AUTO_PORT) port = autoPort(device, start);
 		if (port < 0 || port >= device.portCount()) {
 			tell(player, Component.literal("No free port on " + device.getHostname() + " fits this cable.").withStyle(ChatFormatting.RED));

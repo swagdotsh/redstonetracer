@@ -57,7 +57,7 @@ public final class PacketAnimator {
 		queueEnd = start;
 	}
 
-	private static Vec3 anchor(ClientLevel level, BlockPos pos, int port) {
+	public static Vec3 anchor(ClientLevel level, BlockPos pos, int port) {
 		BlockState state = level.getBlockState(pos);
 		Vec3 corner = Vec3.atLowerCornerOf(pos);
 		if (state.getBlock() instanceof DeviceBlock block) return corner.add(block.cableAnchor(state, port));

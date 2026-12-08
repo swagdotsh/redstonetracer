@@ -23,12 +23,15 @@ public class LabBoardBlockEntity extends BlockEntity {
 	public static final int MAX_GOALS = 40;
 	private static final int CHECK_EVERY = 100;
 
+	private final com.redstonetracer.service.Ownership ownership = new com.redstonetracer.service.Ownership();
 	private String title = "New lab";
 	private String notes = "";
 	private final List<LabGoal> goals = new ArrayList<>();
 	private final List<LabChecker.Result> results = new ArrayList<>();
 	private int timer = 20;
 	private boolean wasComplete;
+
+	public com.redstonetracer.service.Ownership ownership() { return ownership; }
 
 	public LabBoardBlockEntity(BlockPos pos, BlockState state) {
 		super(ModBlockEntities.LAB_BOARD, pos, state);
@@ -136,6 +139,7 @@ public class LabBoardBlockEntity extends BlockEntity {
 	protected void loadAdditional(ValueInput input) {
 		super.loadAdditional(input);
 		title = input.getStringOr("Title", "New lab");
+		ownership.load(input);
 		notes = input.getStringOr("Notes", "");
 		goals.clear();
 		input.read("Goals", LabGoal.CODEC.listOf()).ifPresent(goals::addAll);
@@ -147,6 +151,7 @@ public class LabBoardBlockEntity extends BlockEntity {
 	protected void saveAdditional(ValueOutput output) {
 		super.saveAdditional(output);
 		output.putString("Title", title);
+		ownership.save(output);
 		output.putString("Notes", notes);
 		output.store("Goals", LabGoal.CODEC.listOf(), List.copyOf(goals));
 	}

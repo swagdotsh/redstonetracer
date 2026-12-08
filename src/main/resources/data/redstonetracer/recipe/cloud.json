@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "W": "minecraft:white_wool",
+    "E": "minecraft:ender_eye"
+  },
+  "pattern": [
+    " W ",
+    "WEW",
+    " W "
+  ],
+  "result": {
+    "id": "redstonetracer:cloud"
+  }
+}

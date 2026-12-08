@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "E": "minecraft:repeater",
+    "I": "minecraft:iron_ingot"
+  },
+  "pattern": [
+    "CCC",
+    "IEI",
+    "III"
+  ],
+  "result": {
+    "id": "redstonetracer:switch"
+  }
+}

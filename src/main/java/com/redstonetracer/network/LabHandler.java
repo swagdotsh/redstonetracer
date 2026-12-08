@@ -16,8 +16,8 @@ import net.minecraft.server.permissions.Permissions;
 public final class LabHandler {
 	private LabHandler() {}
 
-	public static boolean canEdit(ServerPlayer player) {
-		return player.isCreative() || player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
+	public static boolean canEdit(ServerPlayer player, LabBoardBlockEntity board) {
+		return player.isCreative() || player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER) || board.ownership().isOwner(player);
 	}
 
 	public static void open(ServerPlayer player, LabBoardBlockEntity board) {
@@ -50,9 +50,9 @@ public final class LabHandler {
 		boolean ok = true;
 		String message = "";
 		boolean editing = !action.equals("lab.state") && !action.equals("lab.check");
-		if (editing && !canEdit(player)) {
+		if (editing && !canEdit(player, board)) {
 			ok = false;
-			message = "Only players in creative mode or operators can edit labs.";
+			message = "Only " + (board.ownership().hasOwner() ? board.ownership().ownerName() + ", " : "") + "operators and creative players can edit this lab.";
 		} else {
 			try {
 				switch (action) {
@@ -106,7 +106,7 @@ public final class LabHandler {
 		JsonObject o = new JsonObject();
 		o.addProperty("title", board.getTitle());
 		o.addProperty("notes", board.getNotes());
-		o.addProperty("canEdit", canEdit(player));
+		o.addProperty("canEdit", canEdit(player, board));
 		o.addProperty("passed", board.passed());
 		o.addProperty("total", board.getGoals().size());
 		JsonArray goals = new JsonArray();

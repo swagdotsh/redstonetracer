@@ -55,6 +55,8 @@ public class DeviceScreen extends Screen {
 	private String status = "";
 	private boolean statusOk = true;
 	private boolean requestedState = false;
+	private String owner = "";
+	private boolean locked, canLock;
 
 	private int left, top, right, bottom;
 
@@ -153,6 +155,9 @@ public class DeviceScreen extends Screen {
 			return;
 		}
 		if (reply.has("state") && reply.get("state").isJsonObject()) state = reply.getAsJsonObject("state");
+		if (reply.has("owner")) owner = reply.get("owner").getAsString();
+		if (reply.has("locked")) locked = reply.get("locked").getAsBoolean();
+		if (reply.has("canLock")) canLock = reply.get("canLock").getAsBoolean();
 		boolean ok = !reply.has("ok") || reply.get("ok").getAsBoolean();
 		String message = reply.has("message") ? reply.get("message").getAsString() : "";
 		if (!message.isEmpty() || !ok) setStatus(message, ok);
@@ -197,9 +202,24 @@ public class DeviceScreen extends Screen {
 		return font.width(tab.name()) + 16;
 	}
 
+	private String lockLabel() {
+		return locked ? "Unlock" : "Lock";
+	}
+
+	private int lockButtonLeft() {
+		return canLock ? right - 6 - font.width(lockLabel()) - 8 : -1;
+	}
+
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		double mx = event.x(), my = event.y();
+		int lx = lockButtonLeft();
+		if (lx >= 0 && mx >= lx && mx < right - 4 && my >= top + 1 && my < top + TITLE_BAR - 1) {
+			JsonObject args = new JsonObject();
+			args.addProperty("locked", !locked);
+			request("device.lock", args);
+			return true;
+		}
 		int tabTop = top + TITLE_BAR;
 		if (my >= tabTop && my < tabTop + TAB_BAR) {
 			int tx = left + 4;
@@ -234,6 +254,16 @@ public class DeviceScreen extends Screen {
 		g.fill(left, top, right, top + TITLE_BAR, COLOR_TITLE_BAR);
 		String hostname = state.has("hostname") ? state.get("hostname").getAsString() : "";
 		g.text(font, hostname.isEmpty() ? title.getString() : hostname, left + 6, top + 3, 0xFFFFFFFF, false);
+		int lx = lockButtonLeft();
+		int infoRight = right - 6;
+		if (lx >= 0) {
+			boolean hover = mouseX >= lx && mouseX < right - 4 && mouseY >= top + 1 && mouseY < top + TITLE_BAR - 1;
+			g.fill(lx, top + 1, right - 4, top + TITLE_BAR - 1, hover ? 0xFF5A6474 : 0xFF4A505A);
+			g.text(font, lockLabel(), lx + 4, top + 3, 0xFFFFFFFF, false);
+			infoRight = lx - 6;
+		}
+		String info = locked ? "Locked" + (owner.isEmpty() ? "" : " by " + owner) : owner.isEmpty() ? "" : "Owner: " + owner;
+		if (!info.isEmpty()) g.text(font, info, infoRight - font.width(info), top + 3, locked ? 0xFFFFC266 : 0xFFA8B0BC, false);
 		g.fill(left, top + TITLE_BAR, right, bottom, COLOR_TAB);
 
 		int tabTop = top + TITLE_BAR;

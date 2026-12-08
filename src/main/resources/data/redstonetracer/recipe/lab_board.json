@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "P": "minecraft:paper",
+    "K": "minecraft:comparator",
+    "S": "minecraft:oak_slab"
+  },
+  "pattern": [
+    "PPP",
+    "PKP",
+    "SSS"
+  ],
+  "result": {
+    "id": "redstonetracer:lab_board"
+  }
+}

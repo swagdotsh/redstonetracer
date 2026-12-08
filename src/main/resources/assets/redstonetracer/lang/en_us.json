@@ -17,5 +17,10 @@
   "item.redstonetracer.auto_cable": "Automatically Choose Connection Type",
   "itemGroup.redstonetracer.cables": "Redstone Tracer Cables",
   "item.redstonetracer.serial_dce_cable": "Serial DCE Cable",
-  "item.redstonetracer.serial_dte_cable": "Serial DTE Cable"
+  "item.redstonetracer.serial_dte_cable": "Serial DTE Cable",
+  "key.category.redstonetracer.redstonetracer": "Redstone Tracer",
+  "key.redstonetracer.simulation": "Toggle simulation mode",
+  "key.redstonetracer.sim_next": "Simulation: next event",
+  "key.redstonetracer.sim_previous": "Simulation: previous event",
+  "key.redstonetracer.sim_list": "Simulation: event list"
 }

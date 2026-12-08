@@ -23,6 +23,23 @@ public class RedstoneTracer implements ModInitializer {
 		ModBlockEntities.init();
 		ModCreativeTab.init();
 		ModNetworking.init();
+		net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> {
+			com.redstonetracer.service.Ownership o = null;
+			String name = "This device";
+			if (blockEntity instanceof com.redstonetracer.block.entity.NetworkDeviceBlockEntity d) {
+				if (d.ownership().canUse(player)) return true;
+				o = d.ownership();
+				name = d.getHostname();
+			} else if (blockEntity instanceof com.redstonetracer.block.entity.LabBoardBlockEntity board) {
+				if (!(player instanceof net.minecraft.server.level.ServerPlayer sp) || !board.ownership().hasOwner()
+					|| com.redstonetracer.network.LabHandler.canEdit(sp, board)) return true;
+				o = board.ownership();
+				name = "This lab board";
+			}
+			if (o == null) return true;
+			if (player instanceof net.minecraft.server.level.ServerPlayer sp) sp.sendOverlayMessage(o.lockedMessage(name));
+			return false;
+		});
 		LOGGER.info("Redstone Tracer loaded — time to cable up the office.");
 	}
 

@@ -8,4 +8,8 @@ public interface Bridge {
 	void learn(String mac, int vlan, int port);
 
 	default boolean admit(int port, String mac) { return true; }
+
+	default String ingressProblem(int port, int tag) {
+		return tag == 0 ? "untagged frames aren't accepted here" : "frames tagged VLAN " + tag + " aren't accepted here";
+	}
 }

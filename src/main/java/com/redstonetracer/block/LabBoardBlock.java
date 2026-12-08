@@ -69,6 +69,16 @@ public class LabBoardBlock extends BaseEntityBlock {
 	}
 
 	@Override
+	public void setPlacedBy(Level level, BlockPos pos, BlockState state, net.minecraft.world.entity.@org.jspecify.annotations.Nullable LivingEntity placer,
+		net.minecraft.world.item.ItemStack stack) {
+		super.setPlacedBy(level, pos, state, placer, stack);
+		if (!level.isClientSide() && placer instanceof Player player && level.getBlockEntity(pos) instanceof LabBoardBlockEntity board) {
+			board.ownership().claim(player);
+			board.setChanged();
+		}
+	}
+
+	@Override
 	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
 		if (!level.isClientSide() && player instanceof ServerPlayer serverPlayer && level.getBlockEntity(pos) instanceof LabBoardBlockEntity board) {
 			LabHandler.open(serverPlayer, board);

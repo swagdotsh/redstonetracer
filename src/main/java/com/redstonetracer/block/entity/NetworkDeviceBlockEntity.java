@@ -60,6 +60,10 @@ public abstract class NetworkDeviceBlockEntity extends BlockEntity {
 		return hostnamePrefix + "-" + mac.substring(8);
 	}
 
+	private final com.redstonetracer.service.Ownership ownership = new com.redstonetracer.service.Ownership();
+
+	public com.redstonetracer.service.Ownership ownership() { return ownership; }
+
 	public String getHostname() { return hostname; }
 
 	public void setHostname(String hostname) {
@@ -196,6 +200,10 @@ public abstract class NetworkDeviceBlockEntity extends BlockEntity {
 		return true;
 	}
 
+	public @Nullable String portDownReason(int port) {
+		return isPortEnabled(port) ? null : "is shut down";
+	}
+
 	public @Nullable NetworkDeviceBlockEntity activePeer(int port) {
 		NetworkDeviceBlockEntity peer = physicalPeer(port);
 		if (peer == null || cableProblem(port) != null) return null;
@@ -298,6 +306,7 @@ public abstract class NetworkDeviceBlockEntity extends BlockEntity {
 		super.loadAdditional(input);
 		mac = input.getStringOr("Mac", mac);
 		hostname = input.getStringOr("Hostname", defaultHostname());
+		ownership.load(input);
 		java.util.Arrays.fill(links, null);
 		input.read("Links", SavedLink.CODEC.listOf()).ifPresent(saved -> {
 			for (SavedLink s : saved) {
@@ -311,6 +320,7 @@ public abstract class NetworkDeviceBlockEntity extends BlockEntity {
 		super.saveAdditional(output);
 		output.putString("Mac", mac);
 		output.putString("Hostname", hostname);
+		ownership.save(output);
 		List<SavedLink> saved = new ArrayList<>();
 		for (int i = 0; i < links.length; i++) {
 			if (links[i] != null) {

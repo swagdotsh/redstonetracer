@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "redstone",
+  "ingredients": [
+    "redstonetracer:ethernet_cable",
+    "redstonetracer:crossover_cable"
+  ],
+  "result": {
+    "id": "redstonetracer:auto_cable",
+    "count": 2
+  }
+}

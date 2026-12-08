@@ -62,8 +62,8 @@ public final class NetworkApps {
 		if (!r.ok()) return new Reach(null, null, null, explain(r, name), true);
 		Connection c = PacketTrace.force(protocol, () -> NetworkSimulator.connect(host, r.ip()));
 		return switch (c.status()) {
-			case NO_ROUTE -> new Reach(null, null, r.ip(), "Network is unreachable: no route to " + r.ip() + " (check the IP address and default gateway).", false);
-			case UNREACHABLE, TIMEOUT -> new Reach(null, null, r.ip(), "Connection to " + r.ip() + " timed out.", false);
+			case NO_ROUTE -> new Reach(null, null, r.ip(), "Network is unreachable: no route to " + r.ip() + " (check the IP address and default gateway)." + why(c), false);
+			case UNREACHABLE, TIMEOUT -> new Reach(null, null, r.ip(), "Connection to " + r.ip() + " timed out." + why(c), false);
 			case OK -> {
 				ServerServices svc = c.peer() instanceof ServiceHost h ? h.servicesAt(r.ip()) : null;
 				yield svc != null
@@ -71,6 +71,10 @@ public final class NetworkApps {
 					: new Reach(null, null, r.ip(), "Connection refused by " + r.ip() + " (it's not a server).", false);
 			}
 		};
+	}
+
+	private static String why(Connection c) {
+		return c.reason() == null ? "" : " Why: " + c.reason();
 	}
 
 	public record WebPage(boolean ok, String url, String html) {}

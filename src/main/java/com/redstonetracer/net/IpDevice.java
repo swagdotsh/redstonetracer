@@ -20,6 +20,10 @@ public interface IpDevice {
 
 	default int physicalPort(int iface) { return iface; }
 
+	default String ifaceLabel(int iface) {
+		return iface < 0 ? "?" : asBlockEntity().portName(physicalPort(iface));
+	}
+
 	default int vlanTag(int iface) { return 0; }
 
 	default int ifaceFor(int port, int tag) { return tag == 0 ? port : -1; }

@@ -60,6 +60,14 @@ public final class ModNetworking {
 				return;
 			}
 			if (!(player.level().getBlockEntity(payload.pos()) instanceof NetworkDeviceBlockEntity device)) return;
+			if (!device.ownership().canUse(player)) {
+				player.sendOverlayMessage(device.ownership().lockedMessage(device.getHostname()));
+				return;
+			}
+			if (payload.action().equals("device.lock")) {
+				ServerPlayNetworking.send(player, new AppPayloads.Response(payload.pos(), payload.action(), setLock(player, device, payload.json())));
+				return;
+			}
 			PacketTrace.start();
 			String reply;
 			try {
@@ -67,7 +75,7 @@ public final class ModNetworking {
 			} finally {
 				broadcastAnimation(player, device, PacketTrace.finish());
 			}
-			ServerPlayNetworking.send(player, new AppPayloads.Response(payload.pos(), payload.action(), reply));
+			ServerPlayNetworking.send(player, new AppPayloads.Response(payload.pos(), payload.action(), withAccess(player, device, reply)));
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(TerminalPayloads.Prefs.TYPE, (payload, context) -> {
@@ -80,6 +88,10 @@ public final class ModNetworking {
 			ServerPlayer player = context.player();
 			if (!player.isWithinBlockInteractionRange(payload.pos(), 4.0)) return;
 			if (!(player.level().getBlockEntity(payload.pos()) instanceof NetworkDeviceBlockEntity device)) return;
+			if (!device.ownership().canUse(player)) {
+				player.sendOverlayMessage(device.ownership().lockedMessage(device.getHostname()));
+				return;
+			}
 
 			String typedAt = device.prompt();
 			PacketTrace.start();
@@ -94,6 +106,45 @@ public final class ModNetworking {
 			lines.addAll(result.lines());
 			ServerPlayNetworking.send(player, new TerminalPayloads.Output(payload.pos(), lines, result.clear(), device.prompt()));
 		});
+	}
+
+	private static String withAccess(ServerPlayer player, NetworkDeviceBlockEntity device, String reply) {
+		try {
+			com.google.gson.JsonObject json = com.google.gson.JsonParser.parseString(reply).getAsJsonObject();
+			com.redstonetracer.service.Ownership o = device.ownership();
+			json.addProperty("owner", o.ownerName());
+			json.addProperty("locked", o.isLocked());
+			json.addProperty("canLock", o.canManage(player));
+			return json.toString();
+		} catch (RuntimeException e) {
+			return reply;
+		}
+	}
+
+	private static String setLock(ServerPlayer player, NetworkDeviceBlockEntity device, String body) {
+		com.redstonetracer.service.Ownership o = device.ownership();
+		String message;
+		boolean ok = o.canManage(player);
+		if (!ok) {
+			message = "Only " + o.ownerName() + " or an operator can lock or unlock " + device.getHostname() + ".";
+		} else {
+			boolean lock;
+			try {
+				lock = com.google.gson.JsonParser.parseString(body).getAsJsonObject().get("locked").getAsBoolean();
+			} catch (RuntimeException e) {
+				lock = !o.isLocked();
+			}
+			if (!o.hasOwner()) o.claim(player);
+			o.setLocked(lock);
+			device.setChanged();
+			message = lock
+				? device.getHostname() + " is locked: only " + o.ownerName() + " and operators can open it, recable it or break it."
+				: device.getHostname() + " is unlocked: anyone can use it.";
+		}
+		com.google.gson.JsonObject reply = com.google.gson.JsonParser.parseString(AppHandler.handle(device, "state", "{}")).getAsJsonObject();
+		reply.addProperty("ok", ok);
+		reply.addProperty("message", message);
+		return withAccess(player, device, reply.toString());
 	}
 
 	private static void broadcastAnimation(ServerPlayer player, NetworkDeviceBlockEntity device, List<PacketTrace.Flight> flights) {

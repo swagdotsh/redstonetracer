@@ -25,6 +25,7 @@ public final class RouterCli {
 		.add(IosCli.EXEC, "show version", "Software and hardware info", (c, out) -> showVersion(c.device(), out))
 		.add(IosCli.EXEC, "ping " + IosCli.ARG, "Send echo messages", (c, out) -> ping(c.device(), c.args()[1], out))
 		.add(IosCli.EXEC, "traceroute " + IosCli.ARG, "Trace the route to a destination", (c, out) -> traceroute(c.device(), c.args()[1], out))
+		.add(IosCli.EXEC, "tracert " + IosCli.ARG, "Same as traceroute", (c, out) -> traceroute(c.device(), c.args()[1], out))
 		.add(Mode.PRIVILEGED, "show running-config", "Current configuration", (c, out) -> showRunningConfig(c.device(), out))
 		.add(Mode.PRIVILEGED, "clear arp-cache", "Forget learned ARP entries", (c, out) -> c.device().getArp().clear())
 		.add(IosCli.CONFIGURE, "interface " + IosCli.ARG, "Configure an interface, e.g. interface g0/0 or g0/0.10",
@@ -881,8 +882,10 @@ public final class RouterCli {
 
 		StringBuilder marks = new StringBuilder();
 		List<Double> times = new ArrayList<>();
+		String why = null;
 		for (int i = 0; i < 5; i++) {
 			NetworkSimulator.Echo echo = NetworkSimulator.echo(r, target);
+			if (why == null) why = echo.reason();
 			switch (echo.status()) {
 				case REPLY -> {
 					if (i == 0 && needsArp) {
@@ -906,6 +909,7 @@ public final class RouterCli {
 			line += ", round-trip min/avg/max = " + min + "/" + avg + "/" + max + " ms";
 		}
 		out.add(line);
+		if (ok < 5 && !(ok == 4 && needsArp)) LinuxShell.explain(why, out);
 	}
 
 	private static void traceroute(RouterBlockEntity r, String target, List<String> out) {
@@ -918,6 +922,7 @@ public final class RouterCli {
 		List<NetworkSimulator.TraceHop> hops = NetworkSimulator.trace(r, target);
 		if (hops == null) {
 			out.add("  1  *  *  *   (no route to " + target + ")");
+			LinuxShell.explain(NetworkSimulator.noRoute(r, target), out);
 			return;
 		}
 		for (NetworkSimulator.TraceHop hop : hops) {
@@ -929,6 +934,10 @@ public final class RouterCli {
 				case TIMEOUT -> "*  *  *";
 			};
 			out.add(String.format("%3d %s", hop.ttl(), text));
+		}
+		NetworkSimulator.TraceHop last = hops.isEmpty() ? null : hops.getLast();
+		if (last != null && last.kind() != NetworkSimulator.TraceKind.DESTINATION && last.kind() != NetworkSimulator.TraceKind.HOP) {
+			LinuxShell.explain(last.reason(), out);
 		}
 	}
 }

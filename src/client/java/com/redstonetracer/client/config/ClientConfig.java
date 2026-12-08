@@ -28,6 +28,16 @@ public final class ClientConfig {
 
 	private static Values values = new Values();
 
+	private static boolean simulationMode = false;
+
+	public static boolean simulationMode() {
+		return simulationMode;
+	}
+
+	public static void setSimulationMode(boolean on) {
+		simulationMode = on;
+	}
+
 	private ClientConfig() {}
 
 	public static boolean keepTerminalSession() {

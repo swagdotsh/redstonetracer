@@ -609,6 +609,18 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 		return false;
 	}
 
+	public String aclDenial(int index, boolean inbound, com.redstonetracer.net.Flow flow) {
+		int number = inbound ? interfaces.get(index).aclIn : interfaces.get(index).aclOut;
+		String where = "access list " + number + " (" + (inbound ? "in" : "out") + " on " + ifaceName(index) + ")";
+		List<AclEntry> list = accessLists.get(number);
+		if (list != null) {
+			for (AclEntry e : list) {
+				if (e.matches(flow) && !e.permit()) return where + " denies it: deny " + e.describe();
+			}
+		}
+		return where + " has no permit that matches " + flow.src() + " -> " + flow.dst() + ", so the implicit 'deny any' at the end drops it";
+	}
+
 	public boolean aclPermits(int number, String ip) {
 		List<AclEntry> list = accessLists.get(number);
 		if (list == null) return false;
@@ -742,6 +754,9 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 
 	@Override
 	public int physicalPort(int index) { return interfaces.get(index).port; }
+
+	@Override
+	public String ifaceLabel(int index) { return index < 0 || index >= interfaces.size() ? "?" : ifaceName(index); }
 
 	@Override
 	public int vlanTag(int index) { return interfaces.get(index).vlan; }

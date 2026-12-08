@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "redstone",
+  "ingredients": [
+    "redstonetracer:ethernet_cable",
+    "minecraft:light_blue_dye"
+  ],
+  "result": {
+    "id": "redstonetracer:console_cable"
+  }
+}

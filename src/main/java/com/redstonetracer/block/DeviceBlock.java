@@ -86,9 +86,22 @@ public abstract class DeviceBlock extends BaseEntityBlock {
 	}
 
 	@Override
+	public void setPlacedBy(Level level, BlockPos pos, BlockState state, net.minecraft.world.entity.@Nullable LivingEntity placer, ItemStack stack) {
+		super.setPlacedBy(level, pos, state, placer, stack);
+		if (!level.isClientSide() && placer instanceof Player player && level.getBlockEntity(pos) instanceof NetworkDeviceBlockEntity device) {
+			device.ownership().claim(player);
+			device.setChanged();
+		}
+	}
+
+	@Override
 	protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
 		if (!level.isClientSide() && player instanceof ServerPlayer serverPlayer
 			&& level.getBlockEntity(pos) instanceof NetworkDeviceBlockEntity device) {
+			if (!device.ownership().canUse(serverPlayer)) {
+				serverPlayer.sendOverlayMessage(device.ownership().lockedMessage(device.getHostname()));
+				return InteractionResult.SUCCESS;
+			}
 			if (device.isBooting()) {
 				serverPlayer.sendOverlayMessage(Component.literal("Device is still booting up!").withStyle(ChatFormatting.GOLD));
 				return InteractionResult.SUCCESS;

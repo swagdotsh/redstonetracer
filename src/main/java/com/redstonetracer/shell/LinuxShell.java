@@ -33,7 +33,7 @@ public final class LinuxShell {
 			case "clear" -> { return ShellResult.cleared(); }
 			case "ip" -> ip(pc, Arrays.copyOfRange(args, 1, args.length), out);
 			case "ping" -> ping(pc, args, out);
-			case "traceroute", "tracepath" -> traceroute(pc, args, out);
+			case "traceroute", "tracepath", "tracert" -> traceroute(pc, args, out);
 			case "dhclient" -> dhclient(pc, args, out);
 			case "hostname" -> hostname(pc, args, out);
 			case "hostnamectl" -> hostnamectl(pc, args, out);
@@ -98,7 +98,7 @@ public final class LinuxShell {
 		out.add("  telnet <router-ip>                   log in to a router's CLI over the network");
 		out.add("  ssh -l <user> <router-ip>            the same, encrypted (needs 'username' and RSA keys)");
 		out.add("  ping [-c count] <host>               send ICMP echo requests (default 4)");
-		out.add("  traceroute <host>                    show each router on the way to <host>");
+		out.add("  traceroute <host>                    show each router on the way to <host> (also: tracert)");
 		out.add("  nslookup <name> [server]             ask the DNS server for a name (also: host, dig +short)");
 		out.add("  resolvectl dns " + nic + " <ip>             set the DNS server (see: cat /etc/resolv.conf)");
 		out.add("  curl <url>                           fetch a web page, e.g. curl http://www.office.mc");
@@ -480,11 +480,14 @@ public final class LinuxShell {
 		List<String> lines = new ArrayList<>();
 		List<Double> times = new ArrayList<>();
 		int errors = 0;
+		String why = null;
 		for (int seq = 1; seq <= count; seq++) {
 			NetworkSimulator.Echo echo = NetworkSimulator.echo(pc, target);
+			if (why == null) why = echo.reason();
 			switch (echo.status()) {
 				case NO_ROUTE -> {
 					out.add("ping: connect: Network is unreachable");
+					explain(echo.reason(), out);
 					return;
 				}
 				case REPLY -> {
@@ -521,11 +524,18 @@ public final class LinuxShell {
 			double mdev = Math.sqrt(times.stream().mapToDouble(d -> (d - avg) * (d - avg)).average().orElse(0));
 			out.add(String.format("rtt min/avg/max/mdev = %.3f/%.3f/%.3f/%.3f ms", min, avg, max, mdev));
 		}
+		if (received < count) explain(why, out);
+	}
+
+	static void explain(String reason, List<String> out) {
+		if (reason == null || reason.isEmpty()) return;
+		out.add("");
+		out.add("Why: " + reason);
 	}
 
 	private static void traceroute(PcBlockEntity pc, String[] args, List<String> out) {
 		if (args.length != 2) {
-			out.add("Usage: traceroute <ip>");
+			out.add("Usage: " + args[0] + " <host>");
 			return;
 		}
 		String name = args[1];
@@ -534,6 +544,7 @@ public final class LinuxShell {
 		List<NetworkSimulator.TraceHop> hops = NetworkSimulator.trace(pc, target);
 		if (hops == null) {
 			out.add("connect: Network is unreachable");
+			explain(NetworkSimulator.noRoute(pc, target), out);
 			return;
 		}
 		out.add("traceroute to " + name + " (" + target + "), 30 hops max, 60 byte packets");
@@ -546,7 +557,8 @@ public final class LinuxShell {
 				case TIMEOUT -> "* * *";
 			};
 			out.add(String.format("%2d  %s", hop.ttl(), text));
-		}
+		}		NetworkSimulator.TraceHop last = hops.isEmpty() ? null : hops.getLast();
+		if (last != null && last.kind() != NetworkSimulator.TraceKind.DESTINATION && last.kind() != NetworkSimulator.TraceKind.HOP) explain(last.reason(), out);
 	}
 
 	private static void dhclient(PcBlockEntity pc, String[] args, List<String> out) {

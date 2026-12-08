@@ -150,6 +150,25 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 		return port >= PORTS || (!shutdown[port] && !portSecurity[port].errDisabled);
 	}
 
+	@Override
+	public @org.jspecify.annotations.Nullable String portDownReason(int port) {
+		if (port >= PORTS) return null;
+		if (portSecurity[port].errDisabled) return "is err-disabled by port security (shutdown, then no shutdown, to bring it back)";
+		return shutdown[port] ? "is shut down (no shutdown to enable it)" : null;
+	}
+
+	@Override
+	public String ingressProblem(int port, int tag) {
+		if (port < 0 || port >= PORTS) return Bridge.super.ingressProblem(port, tag);
+		int vlan;
+		if (trunk[port]) vlan = tag == 0 ? nativeVlan[port] : tag;
+		else if (tag == 0) vlan = accessVlan[port];
+		else if (voiceVlan[port] > 0 && tag == voiceVlan[port]) vlan = tag;
+		else return "access port in VLAN " + accessVlan[port] + " got a frame tagged VLAN " + tag
+			+ " (the other end is a trunk or subinterface: make this port a trunk too)";
+		return "VLAN " + vlan + " doesn't exist on " + getHostname() + " (create it with: vlan " + vlan + ")";
+	}
+
 	private final com.redstonetracer.service.PortSecurity[] portSecurity = new com.redstonetracer.service.PortSecurity[PORTS];
 
 	{

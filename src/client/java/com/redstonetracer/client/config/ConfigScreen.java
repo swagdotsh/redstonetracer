@@ -92,6 +92,8 @@ public class ConfigScreen extends Screen {
 					ClientConfig::particleTrails, ClientConfig::setParticleTrails));
 				rows.add(new Toggle("Dropped packet puff", "Dropped packets end in a red puff.",
 					ClientConfig::failureBursts, ClientConfig::setFailureBursts));
+				rows.add(new Toggle("Simulation mode", "Packets wait at each device. Step with , and . (also key K).",
+					ClientConfig::simulationMode, com.redstonetracer.client.sim.Simulation::setEnabled));
 			}
 			case 3 -> {
 				int bw = (right - left - 30) / 2;
