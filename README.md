@@ -1,5 +1,7 @@
 <div align="center">
 
+<img width="256" height="256" alt="rticon" src="https://github.com/user-attachments/assets/86d11c85-452f-4409-a6b5-b583dfb4bac0" />
+
 # Redstone Tracer
 Homepage: <https://rt.swagrelated.com/> / Issues: <https://github.com/swagdotsh/redstonetracer/issues>
 
