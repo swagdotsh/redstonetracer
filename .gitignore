@@ -42,3 +42,6 @@ replay_*.log
 # python
 __pycache__/
 *.pyc
+
+# fabric test cache
+.fabric/
