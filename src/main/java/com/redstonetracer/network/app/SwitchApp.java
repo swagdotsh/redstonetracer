@@ -26,7 +26,17 @@ final class SwitchApp {
 					r.fail("VLAN ids go from 1 to " + SwitchBlockEntity.MAX_VLAN + ".");
 					return true;
 				}
+				java.util.BitSet allowed = null;
+				if (trunk && a.has("allowed")) {
+					String text = str(a, "allowed");
+					allowed = com.redstonetracer.net.VlanList.parse(text.isEmpty() ? "all" : text);
+					if (allowed == null) {
+						r.fail("Allowed VLANs look like 1,10,20-30, or all, or none.");
+						return true;
+					}
+				}
 				sw.setTrunk(port, trunk);
+				if (trunk && a.has("allowed")) sw.setAllowedVlans(port, allowed);
 				if (access != sw.getAccessVlan(port)) sw.setAccessVlan(port, access);
 				if (nativeVlan != sw.getNativeVlan(port)) sw.setNativeVlan(port, nativeVlan);
 				r.done(sw.fullPortName(port) + (trunk ? ": trunk (native VLAN " + nativeVlan + ")" : ": access, VLAN " + access) + ".");
@@ -70,6 +80,8 @@ final class SwitchApp {
 			o.addProperty("trunk", sw.isTrunk(port));
 			o.addProperty("access", sw.getAccessVlan(port));
 			o.addProperty("native", sw.getNativeVlan(port));
+			o.addProperty("allowed", sw.allowsAll(port) ? "all" : sw.allowedText(port));
+			o.addProperty("nativeMismatch", sw.nativeMismatchWith(port));
 			o.addProperty("inactive", sw.isInactive(port));
 			o.addProperty("voice", sw.getVoiceVlan(port));
 			o.addProperty("speed", sw.linkSpeed(port));

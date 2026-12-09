@@ -30,13 +30,14 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 
 	public record MacEntry(int vlan, String mac, int port) {}
 
-	private record SavedPort(int port, boolean trunk, int access, int nativeVlan, int voice) {
+	private record SavedPort(int port, boolean trunk, int access, int nativeVlan, int voice, String allowed) {
 		static final Codec<SavedPort> CODEC = RecordCodecBuilder.create(i -> i.group(
 			Codec.INT.fieldOf("Port").forGetter(SavedPort::port),
 			Codec.BOOL.fieldOf("Trunk").forGetter(SavedPort::trunk),
 			Codec.INT.fieldOf("Access").forGetter(SavedPort::access),
 			Codec.INT.fieldOf("Native").forGetter(SavedPort::nativeVlan),
-			Codec.INT.optionalFieldOf("Voice", 0).forGetter(SavedPort::voice)
+			Codec.INT.optionalFieldOf("Voice", 0).forGetter(SavedPort::voice),
+			Codec.STRING.optionalFieldOf("Allowed", "").forGetter(SavedPort::allowed)
 		).apply(i, SavedPort::new));
 	}
 
@@ -78,6 +79,8 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 	private final int[] accessVlan = new int[PORTS];
 	private final int[] nativeVlan = new int[PORTS];
 	private final int[] voiceVlan = new int[PORTS];
+	private final java.util.BitSet[] allowedVlans = new java.util.BitSet[PORTS];
+	private final int[] reportedNative = new int[PORTS];
 	private final TreeMap<Integer, String> vlans = new TreeMap<>();
 	private int[] editingPorts = {0};
 	private int editingVlan = 1;
@@ -95,6 +98,7 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 		Arrays.fill(accessVlan, 1);
 		Arrays.fill(nativeVlan, 1);
 		Arrays.fill(voiceVlan, 0);
+		Arrays.fill(allowedVlans, null);
 		vlans.clear();
 		vlans.put(1, "default");
 	}
@@ -202,8 +206,11 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 				bpduTripped[port] = true;
 				forgetPort(port);
 				changed = true;
+				log("%SPANTREE-2-BLOCK_BPDUGUARD: Received BPDU on port " + fullPortName(port) + " with BPDU Guard enabled. Disabling port.");
+				log("%PM-4-ERR_DISABLE: bpduguard error detected on " + portName(port) + ", putting " + portName(port) + " in err-disable state");
 			}
 		}
+		checkNativeVlans();
 		int mask = 0;
 		for (int vlan : vlans.keySet()) {
 			if (!stpEnabled(vlan)) continue;
@@ -219,6 +226,30 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 			changed = true;
 		}
 		if (changed) sync();
+	}
+
+	public int nativeMismatchWith(int port) {
+		if (!trunk[port] || !isLinkUp(port)) return 0;
+		if (!(activePeer(port) instanceof SwitchBlockEntity peer)) return 0;
+		int peerPort = link(port).peerPort();
+		if (peerPort >= PORTS || !peer.isTrunk(peerPort)) return 0;
+		return peer.getNativeVlan(peerPort) != nativeVlan[port] ? peer.getNativeVlan(peerPort) : 0;
+	}
+
+	private void checkNativeVlans() {
+		for (int port = 0; port < PORTS; port++) {
+			int theirs = nativeMismatchWith(port);
+			boolean seen = theirs != 0 && cdp.enabledOn(port) && activePeer(port) instanceof SwitchBlockEntity peer
+				&& peer.cdp().enabledOn(link(port).peerPort());
+			int key = seen ? nativeVlan[port] * 10000 + theirs : 0;
+			if (key == reportedNative[port]) continue;
+			reportedNative[port] = key;
+			if (seen) {
+				SwitchBlockEntity peer = (SwitchBlockEntity) activePeer(port);
+				log("%CDP-4-NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on " + fullPortName(port) + " (" + nativeVlan[port] + "), with "
+					+ peer.getHostname() + " " + peer.fullPortName(link(port).peerPort()) + " (" + theirs + ").");
+			}
+		}
 	}
 
 	public boolean sendsBpdus(int port) {
@@ -323,6 +354,9 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 		else if (voiceVlan[port] > 0 && tag == voiceVlan[port]) vlan = tag;
 		else return "access port in VLAN " + accessVlan[port] + " got a frame tagged VLAN " + tag
 			+ " (the other end is a trunk or subinterface: make this port a trunk too)";
+		if (trunk[port] && !allows(port, vlan)) {
+			return "the trunk doesn't allow VLAN " + vlan + " (switchport trunk allowed vlan add " + vlan + ")";
+		}
 		return "VLAN " + vlan + " doesn't exist on " + getHostname() + " (create it with: vlan " + vlan + ")";
 	}
 
@@ -353,6 +387,9 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 			}
 			case SHUTDOWN -> {
 				forgetPort(port);
+				log("%PM-4-ERR_DISABLE: psecure-violation error detected on " + portName(port) + ", putting " + portName(port) + " in err-disable state");
+				log("%PORT_SECURITY-2-PSECURE_VIOLATION: Security violation occurred, caused by MAC address "
+					+ com.redstonetracer.net.Mac.dotted(mac) + " on port " + fullPortName(port) + ".");
 				sync();
 				return false;
 			}
@@ -424,6 +461,36 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 		setChanged();
 	}
 
+	public boolean allows(int port, int vlan) {
+		return allowedVlans[port] == null || allowedVlans[port].get(vlan);
+	}
+
+	public java.util.BitSet allowedVlans(int port) {
+		if (allowedVlans[port] != null) return (java.util.BitSet) allowedVlans[port].clone();
+		java.util.BitSet all = new java.util.BitSet();
+		all.set(1, MAX_VLAN + 1);
+		return all;
+	}
+
+	public boolean allowsAll(int port) { return allowedVlans[port] == null; }
+
+	public String allowedText(int port) {
+		return allowedVlans[port] == null ? "1-" + MAX_VLAN : com.redstonetracer.net.VlanList.format(allowedVlans[port]);
+	}
+
+	public void setAllowedVlans(int port, java.util.@org.jspecify.annotations.Nullable BitSet set) {
+		allowedVlans[port] = set == null || com.redstonetracer.net.VlanList.isAll(set) ? null : (java.util.BitSet) set.clone();
+		forgetPort(port);
+		sync();
+	}
+
+	@Override
+	public @org.jspecify.annotations.Nullable String egressProblem(int port, int vlan) {
+		if (port < 0 || port >= PORTS || !trunk[port] || allows(port, vlan) || link(port) == null) return null;
+		return getHostname() + " " + portName(port) + ": the trunk doesn't carry VLAN " + vlan
+			+ " (switchport trunk allowed vlan add " + vlan + ")";
+	}
+
 	@Override
 	public int ingressVlan(int port, int tag) {
 		int vlan;
@@ -431,12 +498,13 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 		else if (tag == 0) vlan = accessVlan[port];
 		else if (voiceVlan[port] > 0 && tag == voiceVlan[port]) vlan = tag;
 		else return -1;
+		if (trunk[port] && !allows(port, vlan)) return -1;
 		return vlans.containsKey(vlan) ? vlan : -1;
 	}
 
 	@Override
 	public int egressTag(int port, int vlan) {
-		if (trunk[port]) return vlan == nativeVlan[port] ? 0 : vlan;
+		if (trunk[port]) return !allows(port, vlan) ? -1 : vlan == nativeVlan[port] ? 0 : vlan;
 		if (accessVlan[port] == vlan) return 0;
 		return voiceVlan[port] > 0 && voiceVlan[port] == vlan ? vlan : -1;
 	}
@@ -553,6 +621,7 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 			accessVlan[p.port()] = p.access();
 			nativeVlan[p.port()] = p.nativeVlan();
 			voiceVlan[p.port()] = p.voice();
+			allowedVlans[p.port()] = p.allowed().isEmpty() ? null : com.redstonetracer.net.VlanList.parse(p.allowed());
 		}));
 	}
 
@@ -575,8 +644,9 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 		output.store("Vlans", SavedVlan.CODEC.listOf(), savedVlans);
 		List<SavedPort> ports = new ArrayList<>();
 		for (int p = 0; p < PORTS; p++) {
-			if (trunk[p] || accessVlan[p] != 1 || nativeVlan[p] != 1 || voiceVlan[p] != 0) {
-				ports.add(new SavedPort(p, trunk[p], accessVlan[p], nativeVlan[p], voiceVlan[p]));
+			if (trunk[p] || accessVlan[p] != 1 || nativeVlan[p] != 1 || voiceVlan[p] != 0 || allowedVlans[p] != null) {
+				ports.add(new SavedPort(p, trunk[p], accessVlan[p], nativeVlan[p], voiceVlan[p],
+					allowedVlans[p] == null ? "" : com.redstonetracer.net.VlanList.format(allowedVlans[p])));
 			}
 		}
 		output.store("Ports", SavedPort.CODEC.listOf(), ports);

@@ -104,6 +104,7 @@ public class SwitchConfigPanel extends SidebarPanel {
 			set("mode", bool(o, "trunk") ? "trunk" : "access");
 			set("access", o.has("access") ? String.valueOf(o.get("access").getAsInt()) : "1");
 			set("native", o.has("native") ? String.valueOf(o.get("native").getAsInt()) : "1");
+			set("allowed", o.has("allowed") ? str(o, "allowed") : "all");
 			int voice = o.has("voice") ? o.get("voice").getAsInt() : 0;
 			set("voice", voice > 0 ? String.valueOf(voice) : "");
 		}
@@ -120,9 +121,10 @@ public class SwitchConfigPanel extends SidebarPanel {
 		}).active = !trunk;
 		field(trunk ? "native" : "access", fx, ry + ROW, 56, "1");
 		if (!trunk) field("voice", fx, ry + ROW * 2, 56, "none");
-		button("Save", fx, ry + ROW * (trunk ? 2 : 3) + 4, 60, b -> {
+		else field("allowed", fx, ry + ROW * 2, 120, "all");
+		button("Save", fx, ry + ROW * 3 + 4, 60, b -> {
 			JsonObject a = args("access", value("access"), "native", value("native"),
-				"voice", value("voice").isBlank() ? "0" : value("voice").strip());
+				"voice", value("voice").isBlank() ? "0" : value("voice").strip(), "allowed", value("allowed"));
 			a.addProperty("port", p);
 			a.addProperty("trunk", value("mode").equals("trunk"));
 			request("switch.port", a);
@@ -200,9 +202,14 @@ public class SwitchConfigPanel extends SidebarPanel {
 		if (!trunk) {
 			rowLabel(g, "Voice VLAN", px, py + ROW * 6);
 			label(g, "for IP phones (empty = none)", px + 164, py + ROW * 6 + 4, MUTED);
+		} else {
+			rowLabel(g, "Allowed VLANs", px, py + ROW * 6);
+			label(g, "e.g. 1,10,20-30, all or none", px + 224, py + ROW * 6 + 4, MUTED);
 		}
-		label(g, trunk ? "carries every VLAN, tagged (802.1Q)" : bool(o, "inactive") ? "VLAN deleted: port inactive" : "carries one VLAN, untagged",
-			px + 164, py + ROW * 5 + 4, bool(o, "inactive") && !trunk ? BAD : MUTED);
+		int mismatch = o.has("nativeMismatch") ? o.get("nativeMismatch").getAsInt() : 0;
+		String vlanNote = trunk ? (mismatch > 0 ? "native VLAN mismatch: the other end uses " + mismatch : "untagged frames use this VLAN")
+			: bool(o, "inactive") ? "VLAN deleted: port inactive" : "carries one VLAN, untagged";
+		label(g, vlanNote, px + 164, py + ROW * 5 + 4, (bool(o, "inactive") && !trunk) || (trunk && mismatch > 0) ? BAD : MUTED);
 		rowLabel(g, "Port Status", px, py);
 		String text = describe(o);
 		label(g, text, px + pw - 50 - font.width(text), py + 4, bool(o, "link") ? GOOD : MUTED);

@@ -131,17 +131,12 @@ public final class StpCli {
 	}
 
 	static @Nullable TreeSet<Integer> parseVlans(String text) {
+		if (!text.strip().matches("[0-9,\\s-]+")) return null;
+		java.util.BitSet set = com.redstonetracer.net.VlanList.parse(text);
+		if (set == null) return null;
 		TreeSet<Integer> out = new TreeSet<>();
-		for (String part : text.split(",")) {
-			String p = part.strip();
-			if (p.isEmpty()) return null;
-			int dash = p.indexOf('-');
-			int from = parseInt(dash < 0 ? p : p.substring(0, dash).strip());
-			int to = dash < 0 ? from : parseInt(p.substring(dash + 1).strip());
-			if (from < 1 || to > SwitchBlockEntity.MAX_VLAN || to < from || to - from > SwitchBlockEntity.MAX_VLAN) return null;
-			for (int v = from; v <= to; v++) out.add(v);
-		}
-		return out.isEmpty() ? null : out;
+		set.stream().forEach(out::add);
+		return out;
 	}
 
 	private static void withVlans(String text, List<String> out, java.util.function.IntConsumer then) {

@@ -228,6 +228,18 @@ public final class Guides {
 			<pre>interface fa0/24
 			 switchport mode trunk
 			show interfaces trunk</pre>
+			<h3>Allowed VLANs</h3>
+			<p>A trunk carries every VLAN unless you limit it. Pings across a trunk that doesn't allow their VLAN fail, and
+			the <code>Why:</code> line says which trunk.</p>
+			<pre>switchport trunk allowed vlan 10,20
+			switchport trunk allowed vlan add 30
+			switchport trunk allowed vlan remove 20
+			switchport trunk allowed vlan all</pre>
+			<h3>Native VLAN mismatch</h3>
+			<p>Both ends of a trunk must use the same native VLAN. If they don't, untagged frames jump from one VLAN to the
+			other. Switches warn about it through CDP: look in <code>show logging</code>, or in <code>show cdp neighbors detail</code>
+			for each neighbor's native VLAN.</p>
+			<pre>switchport trunk native vlan 99</pre>
 			<p>Next: <a href="guide:stick">routing between VLANs -&gt;</a></p>"""),
 
 		guide("save", "Saving configs", """
@@ -570,6 +582,8 @@ public final class Guides {
 			interface gi0/1 / switchport mode trunk
 			interface fa0/5 / switchport voice vlan 20
 			switchport port-security   show port-security
+			switchport trunk allowed vlan add 30   switchport trunk native vlan 99
+			show logging
 			show spanning-tree   spanning-tree vlan 1 root primary
 			spanning-tree portfast   spanning-tree bpduguard enable</pre>
 			<h3>Router (IOS)</h3>

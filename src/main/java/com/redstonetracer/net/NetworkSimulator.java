@@ -91,6 +91,7 @@ public final class NetworkSimulator {
 					+ ": port security dropped the frame from MAC " + Mac.dotted(srcMac));
 				continue;
 			}
+			domain.problem(nativeMismatch(domain, visit));
 			visit = visit.withVlan(vlan);
 			domain.visits.put(visit.device().getBlockPos(), visit);
 			bridge.learn(srcMac, vlan, visit.inPort());
@@ -99,7 +100,10 @@ public final class NetworkSimulator {
 				var kind = device.portKind(port);
 				if (kind == com.redstonetracer.net.Cables.PortKind.CONSOLE || kind == com.redstonetracer.net.Cables.PortKind.RS232) continue;
 				int tag = bridge.egressTag(port, vlan);
-				if (tag < 0) continue;
+				if (tag < 0) {
+					if (port != visit.inPort()) domain.problem(bridge.egressProblem(port, vlan));
+					continue;
+				}
 				if (domain.stp.blocks(device, port, vlan)) continue;
 				if (port != visit.inPort()) domain.problem(linkProblem(device, port));
 				for (NetworkDeviceBlockEntity.Neighbor n : device.neighbors(port)) {
@@ -125,6 +129,18 @@ public final class NetworkSimulator {
 		if (n.port() >= com.redstonetracer.block.entity.SwitchBlockEntity.PORTS) return false;
 		int vlan = sw.ingressVlan(n.port(), tag);
 		return vlan >= 0 && domain.stp.blocks(sw, n.port(), vlan);
+	}
+
+	private static @Nullable String nativeMismatch(Domain domain, Visit visit) {
+		if (visit.tag() != 0 || visit.parent() == null) return null;
+		if (!(visit.device() instanceof com.redstonetracer.block.entity.SwitchBlockEntity sw)) return null;
+		Visit from = domain.visits.get(visit.parent());
+		if (from == null || !(from.device() instanceof com.redstonetracer.block.entity.SwitchBlockEntity up)) return null;
+		int theirs = sw.nativeMismatchWith(visit.inPort());
+		if (theirs == 0 || up != sw.activePeer(visit.inPort())) return null;
+		return "native VLAN mismatch between " + up.getHostname() + " " + up.portName(visit.parentPort()) + " (native " + theirs + ") and "
+			+ sw.getHostname() + " " + sw.portName(visit.inPort()) + " (native " + sw.getNativeVlan(visit.inPort())
+			+ "): untagged frames change VLAN on this trunk. Set the same switchport trunk native vlan on both ends";
 	}
 
 	private static String stormReason(Domain domain, NetworkDeviceBlockEntity a, NetworkDeviceBlockEntity b, int vlan) {

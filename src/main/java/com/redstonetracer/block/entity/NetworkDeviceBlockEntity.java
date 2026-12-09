@@ -271,7 +271,16 @@ public abstract class NetworkDeviceBlockEntity extends BlockEntity {
 		sync();
 	}
 
+	private final com.redstonetracer.service.DeviceLog log = new com.redstonetracer.service.DeviceLog();
+
+	public com.redstonetracer.service.DeviceLog log() { return log; }
+
+	public void log(String message) {
+		log.add(uptimeTicks / 20, message);
+	}
+
 	public void reboot() {
+		log.clear();
 		uptimeTicks = 0;
 		setChanged();
 	}
