@@ -52,8 +52,12 @@ public final class SwitchCli {
 		.add(IosCli.INTERFACE, "no switchport trunk native vlan", "Native VLAN back to 1",
 			(c, out) -> eachPort(c.device(), port -> c.device().setNativeVlan(port, 1)))
 		.add(IosCli.INTERFACE, "switchport trunk encapsulation dot1q", "Use 802.1Q tagging (the only kind supported)", (c, out) -> {})
-		.add(IosCli.INTERFACE, "switchport trunk allowed vlan " + IosCli.ARG, "(Trunks carry every VLAN here)",
-			(c, out) -> out.add("% Note: Redstone Tracer trunks always carry every VLAN."))
+		.add(IosCli.INTERFACE, "switchport trunk allowed vlan " + IosCli.ARG, "VLANs the trunk carries: 1,10,20-30, all or none",
+			(c, out) -> allowed(c.device(), "set", c.args()[4], out))
+		.add(IosCli.INTERFACE, "switchport trunk allowed vlan " + IosCli.ARG + " " + IosCli.ARG, "add, remove or except VLANs, e.g. add 30",
+			(c, out) -> allowed(c.device(), c.args()[4], c.args()[5], out))
+		.add(IosCli.INTERFACE, "no switchport trunk allowed vlan", "The trunk carries every VLAN again",
+			(c, out) -> eachPort(c.device(), port -> c.device().setAllowedVlans(port, null)))
 		.add(IosCli.INTERFACE, "switchport voice vlan " + IosCli.ARG, "VLAN for an IP phone's voice traffic, e.g. switchport voice vlan 20",
 			(c, out) -> withVlan(c.args()[3], out, vlan -> {
 				if (!c.device().getVlans().containsKey(vlan)) out.add("% Voice VLAN does not exist. Creating vlan " + vlan);
@@ -148,6 +152,34 @@ public final class SwitchCli {
 			(c, out) -> showPortSecurityInterface(c.device(), c.args()[3], out));
 		CLI.add(Mode.PRIVILEGED, "errdisable recovery cause psecure-violation", "(Use shutdown then no shutdown to bring the port back)",
 			(c, out) -> {});
+	}
+
+	private static void allowed(SwitchBlockEntity sw, String how, String list, List<String> out) {
+		java.util.BitSet given = com.redstonetracer.net.VlanList.parse(list);
+		String verb = how.toLowerCase(Locale.ROOT);
+		boolean set = verb.equals("set");
+		if (given == null || (!set && (list.equalsIgnoreCase("all") || list.equalsIgnoreCase("none")))) {
+			out.add("% Give VLANs like 10 or 1,10,20-30" + (set ? " (or all, or none)" : ""));
+			return;
+		}
+		if (!set && !"add".startsWith(verb) && !"remove".startsWith(verb) && !"except".startsWith(verb)) {
+			out.add("% Use add, remove or except, e.g. switchport trunk allowed vlan add 30");
+			return;
+		}
+		for (int port : sw.getEditingPorts()) {
+			java.util.BitSet next = sw.allowedVlans(port);
+			if (set) {
+				next = given;
+			} else if ("add".startsWith(verb)) {
+				next.or(given);
+			} else if ("remove".startsWith(verb)) {
+				next.andNot(given);
+			} else {
+				next = com.redstonetracer.net.VlanList.parse("all");
+				next.andNot(given);
+			}
+			sw.setAllowedVlans(port, next);
+		}
 	}
 
 	private static void eachSecure(SwitchBlockEntity sw, List<String> out, java.util.function.Consumer<PortSecurity> change) {
@@ -369,11 +401,23 @@ public final class SwitchCli {
 		}
 		out.add("");
 		out.add("Port        Vlans allowed on trunk");
-		for (int port : trunks) out.add(String.format("%-11s %s", sw.portName(port), "1-" + SwitchBlockEntity.MAX_VLAN));
+		for (int port : trunks) out.add(String.format("%-11s %s", sw.portName(port), sw.allowedText(port)));
 		out.add("");
 		out.add("Port        Vlans allowed and active in management domain");
-		String active = String.join(",", sw.getVlans().keySet().stream().map(String::valueOf).toList());
-		for (int port : trunks) out.add(String.format("%-11s %s", sw.portName(port), active));
+		for (int port : trunks) out.add(String.format("%-11s %s", sw.portName(port), com.redstonetracer.net.VlanList.format(active(sw, port, false))));
+		out.add("");
+		out.add("Port        Vlans in spanning tree forwarding state and not pruned");
+		for (int port : trunks) out.add(String.format("%-11s %s", sw.portName(port), com.redstonetracer.net.VlanList.format(active(sw, port, true))));
+	}
+
+	private static java.util.BitSet active(SwitchBlockEntity sw, int port, boolean forwarding) {
+		java.util.BitSet out = new java.util.BitSet();
+		for (int vlan : sw.getVlans().keySet()) {
+			if (!sw.allows(port, vlan)) continue;
+			if (forwarding && (!sw.isLinkUp(port) || sw.stpEnabled(vlan) && !com.redstonetracer.net.Stp.tree(sw, vlan).forwards(sw, port))) continue;
+			out.set(vlan);
+		}
+		return out;
 	}
 
 	private static void showMacTable(SwitchBlockEntity sw, List<String> out) {
@@ -422,6 +466,7 @@ public final class SwitchCli {
 			if (sw.isTrunk(port)) {
 				out.add(" switchport mode trunk");
 				if (sw.getNativeVlan(port) != 1) out.add(" switchport trunk native vlan " + sw.getNativeVlan(port));
+				if (!sw.allowsAll(port)) out.add(" switchport trunk allowed vlan " + sw.allowedText(port));
 			} else if (sw.getAccessVlan(port) != 1) {
 				out.add(" switchport access vlan " + sw.getAccessVlan(port));
 				out.add(" switchport mode access");

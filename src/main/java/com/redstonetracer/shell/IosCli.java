@@ -83,6 +83,17 @@ public final class IosCli<D extends NetworkDeviceBlockEntity & IosCli.Device> {
 		});
 		StartupCli.register(this);
 		CdpCli.register(this);
+		add(EXEC, "show logging", "Recent log messages (err-disabled ports, CDP warnings)", (c, out) -> {
+			List<String> lines = c.device().log().lines();
+			out.add("Syslog logging: enabled");
+			out.add("    Console logging: level debugging, " + lines.size() + " messages logged");
+			out.add("    Buffer logging: level debugging, " + lines.size() + " messages logged");
+			out.add("");
+			out.add("Log Buffer (4096 bytes):");
+			out.add("");
+			out.addAll(lines);
+		});
+		add(Mode.PRIVILEGED, "clear logging", "Empty the log buffer", (c, out) -> c.device().log().clear());
 		add(Mode.USER, "exit", "Exit the session", (c, out) -> out.add("(Close the window with Esc.)"));
 		add(Mode.PRIVILEGED, "exit", "Exit to user mode", (c, out) -> c.device().setMode(Mode.USER));
 		add(Mode.CONFIG, "exit", "Exit configuration mode", (c, out) -> c.device().setMode(Mode.PRIVILEGED));

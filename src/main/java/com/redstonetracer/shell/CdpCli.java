@@ -16,7 +16,7 @@ public final class CdpCli {
 	private CdpCli() {}
 
 	public record Neighbor(String deviceId, int localPort, String localInterface, int holdtime, String capabilities, String platform,
-						   String portId, @Nullable String address, String version) {}
+						   String portId, @Nullable String address, String version, int nativeVlan) {}
 
 	private record Identity(String capabilities, String capabilityText, String platform, String version) {}
 
@@ -79,6 +79,11 @@ public final class CdpCli {
 		return null;
 	}
 
+	private static int nativeOf(NetworkDeviceBlockEntity d, int port) {
+		if (!(d instanceof SwitchBlockEntity s) || port >= SwitchBlockEntity.PORTS) return 0;
+		return s.isTrunk(port) ? s.getNativeVlan(port) : s.getAccessVlan(port);
+	}
+
 	public static <D extends NetworkDeviceBlockEntity & IosCli.Device> List<Neighbor> neighbors(D device) {
 		List<Neighbor> out = new ArrayList<>();
 		Cdp cdp = device.cdp();
@@ -95,7 +100,7 @@ public final class CdpCli {
 			if (id == null) continue;
 			int age = (int) Math.floorMod(seconds + peer.getBlockPos().hashCode(), Cdp.TIMER);
 			out.add(new Neighbor(peer.getHostname(), port, fullName(device, port), Cdp.HOLDTIME - age, id.capabilities(), id.platform(),
-				fullName(peer, link.peerPort()), addressOf(peer, link.peerPort()), id.version()));
+				fullName(peer, link.peerPort()), addressOf(peer, link.peerPort()), id.version(), nativeOf(peer, link.peerPort())));
 		}
 		return out;
 	}
@@ -145,6 +150,7 @@ public final class CdpCli {
 			out.add(n.version());
 			out.add("");
 			out.add("advertisement version: 2");
+			if (n.nativeVlan() > 0) out.add("Native VLAN: " + n.nativeVlan());
 			out.add("Duplex: full");
 			out.add("");
 		}
