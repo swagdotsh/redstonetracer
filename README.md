@@ -59,6 +59,8 @@ plugs in but the link stays down, as in Packet Tracer.
 - `show interfaces [if]` explains why a link is down; `show ip interface [if]` shows ACLs, helper and NAT;
   `show interfaces [if] switchport`; `show ip ospf`, `show ip ospf interface [brief]`
 - CDP: `show cdp neighbors [detail]` lists the routers, switches, IP phones and access points cabled to a device
+- EtherChannel: `channel-group N mode active|passive|desirable|auto|on`, `interface port-channel N`,
+  `show etherchannel summary`; bundled links count as one link for STP
 - Spanning tree (PVST+): root bridge election, blocked ports shown in amber, `root primary`, priorities, port cost,
   PortFast and BPDU guard. Turning it off with a loop in place causes a broadcast storm
 - NAT and a simulated Internet

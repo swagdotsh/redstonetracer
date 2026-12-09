@@ -156,7 +156,8 @@ public final class Guides {
 			<pre>passive-interface g0/0          advertise the LAN but don't talk to it
 			default-information originate   share this router's default route</pre>
 			<p>Check with <code>show ip route</code> (R = RIP, O = OSPF), <code>show ip protocols</code> and
-			<code>show ip ospf neighbor</code>.</p>
+			<code>show ip ospf neighbor</code>. <code>show ip ospf interface brief</code> lists each OSPF interface with its
+			area, cost and neighbour count.</p>
 			<div class="tip">Routes compare like on a real router: longest match wins, then the lowest distance
 			(connected 0, static 1, OSPF 110, RIP 120).</div>"""),
 
@@ -192,7 +193,8 @@ public final class Guides {
 			interface g0/1
 			 ip access-group 101 in</pre>
 			<p>Ports: www, ftp, telnet, 22 (ssh), smtp, pop3, domain, or a number. Every list ends with a hidden
-			<b>deny everything</b>, so finish with a permit. <code>show access-lists</code> counts the matches.</p>
+			<b>deny everything</b>, so finish with a permit. <code>show access-lists</code> counts the matches, and
+			<code>show ip interface g0/1</code> shows which lists an interface uses.</p>
 			<h3>Port security on switches</h3>
 			<pre>interface fa0/1
 			 switchport mode access
@@ -301,7 +303,22 @@ public final class Guides {
 			<code>shutdown</code> and <code>no shutdown</code> to bring the port back.</p>
 			<p class="tip"><code>no spanning-tree vlan 1</code> turns spanning tree off. With a loop, VLAN 1 then fills with a
 			broadcast storm and nothing on it can ping.</p>
-			<p class="note">Ports go straight to forwarding here: the 30-second listening and learning wait isn't simulated.</p>"""),
+			<p class="note">Ports go straight to forwarding here: the 30-second listening and learning wait isn't simulated.</p>
+			<h3>EtherChannel: use both cables</h3>
+			<p>Two cables between the same switches make a loop, so STP blocks one. Bundle them into an <b>EtherChannel</b> and
+			they act as one faster link that STP doesn't block. Do it on <b>both</b> switches:</p>
+			<pre>interface range g0/1 - 2
+			 channel-group 1 mode active
+			interface port-channel 1
+			 switchport mode trunk
+			show etherchannel summary</pre>
+			<table border="1">
+			<tr><td><b>active</b> / <b>passive</b></td><td>LACP. At least one end must be active.</td></tr>
+			<tr><td><b>desirable</b> / <b>auto</b></td><td>PAgP (Cisco only). At least one end must be desirable.</td></tr>
+			<tr><td><b>on</b></td><td>No negotiation: both ends must be on.</td></tr>
+			</table>
+			<p>Every port in the bundle needs the same VLAN settings, so configure them through <code>interface port-channel 1</code>.
+			A port that differs is <b>suspended</b> (s in the summary); one whose modes don't negotiate stays <b>stand-alone</b> (I).</p>"""),
 
 		guide("stick", "Router on a stick", """
 			<h2>Router on a stick</h2>
@@ -437,7 +454,9 @@ public final class Guides {
 			<pre>show interfaces status       (switch: a-100 / a-1000)
 			interface gi0/1              (configure an uplink)
 			interface range gi0/1 - 2
-			ethtool eth0                 (PC: Speed: 100Mb/s)</pre>"""),
+			ethtool eth0                 (PC: Speed: 100Mb/s)</pre>
+			<p><code>show interfaces g0/1</code> (or <code>fa0/1</code>) shows one port in detail: its speed, duplex, MAC
+			address and, if it's down, why.</p>"""),
 
 		guide("print", "Network printers", """
 			<h2>Network printers</h2>
@@ -584,6 +603,7 @@ public final class Guides {
 			switchport port-security   show port-security
 			switchport trunk allowed vlan add 30   switchport trunk native vlan 99
 			show logging   show interfaces fa0/1   show interfaces fa0/1 switchport
+			channel-group 1 mode active   show etherchannel summary
 			show spanning-tree   spanning-tree vlan 1 root primary
 			spanning-tree portfast   spanning-tree bpduguard enable</pre>
 			<h3>Router (IOS)</h3>

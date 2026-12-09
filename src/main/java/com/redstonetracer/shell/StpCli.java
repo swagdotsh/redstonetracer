@@ -191,9 +191,11 @@ public final class StpCli {
 			out.add("Interface        Role Sts Cost      Prio.Nbr Type");
 			out.add("---------------- ---- --- --------- -------- --------------------------------");
 			for (int port : ports) {
+				if (com.redstonetracer.net.EtherChannel.skips(sw, port)) continue;
 				SpanningTree.Role role = tree.role(sw, port);
 				String type = "P2p" + (sw.isPortfast(port) ? " Edge" : "");
-				out.add(String.format("%-16s %-4s %-3s %-9d %-8s %s", sw.portName(port), role.label, role.state, sw.stpCost(port),
+				String name = com.redstonetracer.net.EtherChannel.bundled(sw, port) ? com.redstonetracer.net.EtherChannel.name(sw.channelGroup(port)) : sw.portName(port);
+				out.add(String.format("%-16s %-4s %-3s %-9d %-8s %s", name, role.label, role.state, sw.stpCost(port),
 					sw.stpPortId(port), type));
 			}
 		}

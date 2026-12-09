@@ -81,6 +81,17 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 	private final int[] voiceVlan = new int[PORTS];
 	private final java.util.BitSet[] allowedVlans = new java.util.BitSet[PORTS];
 	private final int[] reportedNative = new int[PORTS];
+	private final int[] channelGroup = new int[PORTS];
+	private final com.redstonetracer.net.EtherChannel.@org.jspecify.annotations.Nullable Mode[] channelMode = new com.redstonetracer.net.EtherChannel.Mode[PORTS];
+	private final com.redstonetracer.net.EtherChannel.Status[] reportedChannel = new com.redstonetracer.net.EtherChannel.Status[PORTS];
+
+	private record SavedChannel(int port, int group, String mode) {
+		static final Codec<SavedChannel> CODEC = RecordCodecBuilder.create(i -> i.group(
+			Codec.INT.fieldOf("Port").forGetter(SavedChannel::port),
+			Codec.INT.fieldOf("Group").forGetter(SavedChannel::group),
+			Codec.STRING.fieldOf("Mode").forGetter(SavedChannel::mode)
+		).apply(i, SavedChannel::new));
+	}
 	private final TreeMap<Integer, String> vlans = new TreeMap<>();
 	private int[] editingPorts = {0};
 	private int editingVlan = 1;
@@ -99,6 +110,8 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 		Arrays.fill(nativeVlan, 1);
 		Arrays.fill(voiceVlan, 0);
 		Arrays.fill(allowedVlans, null);
+		Arrays.fill(channelGroup, 0);
+		Arrays.fill(channelMode, null);
 		vlans.clear();
 		vlans.put(1, "default");
 	}
@@ -163,9 +176,20 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 		setChanged();
 	}
 
+	public int channelGroup(int port) { return port >= 0 && port < PORTS ? channelGroup[port] : 0; }
+
+	public com.redstonetracer.net.EtherChannel.@org.jspecify.annotations.Nullable Mode channelMode(int port) { return channelMode[port]; }
+
+	public void setChannel(int port, int group, com.redstonetracer.net.EtherChannel.@org.jspecify.annotations.Nullable Mode mode) {
+		channelGroup[port] = mode == null ? 0 : group;
+		channelMode[port] = mode == null ? null : mode;
+		forgetPort(port);
+		sync();
+	}
+
 	public int stpCost(int port) {
 		if (stpCost[port] > 0) return stpCost[port];
-		int speed = linkSpeed(port);
+		int speed = com.redstonetracer.net.EtherChannel.speed(this, port);
 		return com.redstonetracer.net.SpanningTree.defaultCost(speed > 0 ? speed : portSpeed(port));
 	}
 
@@ -211,6 +235,7 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 			}
 		}
 		checkNativeVlans();
+		checkChannels();
 		int mask = 0;
 		for (int vlan : vlans.keySet()) {
 			if (!stpEnabled(vlan)) continue;
@@ -218,7 +243,7 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 			for (int port = 0; port < PORTS; port++) {
 				if (!isLinkUp(port) || egressTag(port, vlan) < 0) continue;
 				if (tree == null) tree = com.redstonetracer.net.Stp.tree(this, vlan);
-				if (!tree.forwards(this, port)) mask |= 1 << port;
+				if (!tree.forwards(this, com.redstonetracer.net.EtherChannel.carrier(this, port))) mask |= 1 << port;
 			}
 		}
 		if (mask != blockedMask) {
@@ -226,6 +251,22 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 			changed = true;
 		}
 		if (changed) sync();
+	}
+
+	private void checkChannels() {
+		for (int port = 0; port < PORTS; port++) {
+			com.redstonetracer.net.EtherChannel.Status now = com.redstonetracer.net.EtherChannel.status(this, port);
+			com.redstonetracer.net.EtherChannel.Status was = reportedChannel[port];
+			reportedChannel[port] = now;
+			if (was == null || was == now) continue;
+			String po = "Port-channel" + channelGroup[port];
+			if (now == com.redstonetracer.net.EtherChannel.Status.BUNDLED) log("%EC-5-BUNDLE: Interface " + portName(port) + " joined port-channel " + po);
+			else if (was == com.redstonetracer.net.EtherChannel.Status.BUNDLED) log("%EC-5-UNBUNDLE: Interface " + portName(port) + " left the port-channel " + po);
+			if (now == com.redstonetracer.net.EtherChannel.Status.SUSPENDED) {
+				log("%EC-5-CANNOT_BUNDLE2: " + portName(port) + " is not compatible with " + portName(com.redstonetracer.net.EtherChannel.reference(this, channelGroup[port]))
+					+ " and will be suspended (VLAN settings differ)");
+			}
+		}
 	}
 
 	public int nativeMismatchWith(int port) {
@@ -623,6 +664,12 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 			voiceVlan[p.port()] = p.voice();
 			allowedVlans[p.port()] = p.allowed().isEmpty() ? null : com.redstonetracer.net.VlanList.parse(p.allowed());
 		}));
+		input.read("Channels", SavedChannel.CODEC.listOf()).ifPresent(list -> list.forEach(c -> {
+			com.redstonetracer.net.EtherChannel.Mode m = com.redstonetracer.net.EtherChannel.Mode.parse(c.mode());
+			if (c.port() < 0 || c.port() >= PORTS || m == null || c.group() < 1 || c.group() > com.redstonetracer.net.EtherChannel.MAX_GROUP) return;
+			channelGroup[c.port()] = c.group();
+			channelMode[c.port()] = m;
+		}));
 	}
 
 	@Override
@@ -650,6 +697,9 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 			}
 		}
 		output.store("Ports", SavedPort.CODEC.listOf(), ports);
+		List<SavedChannel> channels = new ArrayList<>();
+		for (int p = 0; p < PORTS; p++) if (channelGroup[p] > 0 && channelMode[p] != null) channels.add(new SavedChannel(p, channelGroup[p], channelMode[p].word));
+		if (!channels.isEmpty()) output.store("Channels", SavedChannel.CODEC.listOf(), channels);
 		output.store("Stp", SavedStp.CODEC, saveStp());
 		output.putInt("StpBlocked", blockedMask);
 	}

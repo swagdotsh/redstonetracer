@@ -28,7 +28,7 @@ public final class Stp {
 			SwitchBlockEntity sw = queue.poll();
 			for (int port = 0; port < SwitchBlockEntity.PORTS; port++) {
 				int tag = sw.egressTag(port, vlan);
-				if (tag < 0 || !sw.isLinkUp(port)) continue;
+				if (tag < 0 || !sw.isLinkUp(port) || EtherChannel.skips(sw, port)) continue;
 				for (NetworkDeviceBlockEntity.Neighbor n : sw.neighbors(port)) {
 					if (!(n.device() instanceof SwitchBlockEntity peer) || !peer.stpEnabled(vlan)) continue;
 					if (n.port() >= SwitchBlockEntity.PORTS || peer.ingressVlan(n.port(), tag) != vlan) continue;
@@ -62,6 +62,7 @@ public final class Stp {
 
 		public boolean blocks(NetworkDeviceBlockEntity device, int port, int vlan) {
 			if (!(device instanceof SwitchBlockEntity sw) || port >= SwitchBlockEntity.PORTS || vlan < 0) return false;
+			if (EtherChannel.skips(sw, port)) return true;
 			return !treeFor(sw, vlan).forwards(sw, port);
 		}
 	}
