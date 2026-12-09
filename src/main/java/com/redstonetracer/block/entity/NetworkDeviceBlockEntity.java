@@ -186,10 +186,13 @@ public abstract class NetworkDeviceBlockEntity extends BlockEntity {
 
 	protected void onPortDisconnected(int port) {}
 
+	protected @Nullable BlockEntity blockEntityAt(BlockPos pos) {
+		return level == null || !level.isLoaded(pos) ? null : level.getBlockEntity(pos);
+	}
+
 	public @Nullable NetworkDeviceBlockEntity peerDevice(int port) {
 		Link link = links[port];
-		if (link == null || level == null || !level.isLoaded(link.peer())) return null;
-		if (!(level.getBlockEntity(link.peer()) instanceof NetworkDeviceBlockEntity peer)) return null;
+		if (link == null || !(blockEntityAt(link.peer()) instanceof NetworkDeviceBlockEntity peer)) return null;
 		if (link.peerPort() >= peer.portCount()) return null;
 		Link back = peer.link(link.peerPort());
 		if (back == null || !back.peer().equals(worldPosition) || back.peerPort() != port) return null;

@@ -127,6 +127,7 @@ public final class NetworkSimulator {
 	private static boolean blockedOnArrival(Domain domain, NetworkDeviceBlockEntity.Neighbor n, int tag) {
 		if (!(n.device() instanceof com.redstonetracer.block.entity.SwitchBlockEntity sw)) return false;
 		if (n.port() >= com.redstonetracer.block.entity.SwitchBlockEntity.PORTS) return false;
+		if (EtherChannel.skips(sw, n.port())) return true;
 		int vlan = sw.ingressVlan(n.port(), tag);
 		return vlan >= 0 && domain.stp.blocks(sw, n.port(), vlan);
 	}

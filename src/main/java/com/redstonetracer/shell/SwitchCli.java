@@ -82,6 +82,7 @@ public final class SwitchCli {
 		SecurityCli.register(CLI);
 		StpCli.register(CLI);
 		InterfacesCli.registerSwitch(CLI);
+		EtherChannelCli.register(CLI);
 		CLI.add(IosCli.INTERFACE, "switchport port-security", "Only let known MAC addresses use this port", (c, out) ->
 			eachSecure(c.device(), out, ps -> ps.enabled = true));
 		CLI.add(IosCli.INTERFACE, "no switchport port-security", "Turn port security off", (c, out) ->
@@ -274,6 +275,21 @@ public final class SwitchCli {
 		boolean range = "range".startsWith(first) && args.length > 2;
 		String rest = String.join(" ", java.util.Arrays.copyOfRange(args, range ? 2 : 1, args.length));
 		if (!range) {
+			int group = EtherChannelCli.portChannel(rest);
+			if (group == 0) {
+				out.add("% Port-channel numbers go from 1 to " + com.redstonetracer.net.EtherChannel.MAX_GROUP);
+				return;
+			}
+			if (group > 0) {
+				int[] members = EtherChannelCli.members(sw, group);
+				if (members.length == 0) {
+					out.add("% Port-channel" + group + " has no ports yet: add them with channel-group " + group + " mode active");
+					return;
+				}
+				sw.setEditingPorts(members);
+				sw.setMode(Mode.CONFIG_IF_RANGE);
+				return;
+			}
 			int port = sw.parseInterface(rest);
 			if (port < 0) {
 				out.add("% Invalid interface. This switch has FastEthernet0/1 to 0/" + SwitchBlockEntity.FAST_PORTS
@@ -462,6 +478,7 @@ public final class SwitchCli {
 			if (!v.getValue().equals(SwitchBlockEntity.defaultVlanName(v.getKey()))) out.add(" name " + v.getValue());
 			out.add("!");
 		}
+		EtherChannelCli.runningConfig(sw).forEach(out::add);
 		for (int port = 0; port < SwitchBlockEntity.PORTS; port++) {
 			out.add("interface " + sw.fullPortName(port));
 			if (sw.isTrunk(port)) {
@@ -480,6 +497,7 @@ public final class SwitchCli {
 			for (String m : ps.staticMacs) out.add(" switchport port-security mac-address " + Mac.dotted(m));
 			for (String m : ps.stickyMacs) out.add(" switchport port-security mac-address sticky " + Mac.dotted(m));
 			if (ps.violation != PortSecurity.Violation.SHUTDOWN) out.add(" switchport port-security violation " + ps.violation.name().toLowerCase(java.util.Locale.ROOT));
+			EtherChannelCli.interfaceConfig(sw, port).forEach(out::add);
 			StpCli.interfaceConfig(sw, port).forEach(out::add);
 			CdpCli.interfaceConfig(sw.cdp(), port).forEach(out::add);
 			if (sw.isShutdown(port)) out.add(" shutdown");

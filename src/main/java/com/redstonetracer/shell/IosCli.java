@@ -179,7 +179,7 @@ public final class IosCli<D extends NetworkDeviceBlockEntity & IosCli.Device> {
 		while (n < input.length && n < words.length) {
 			String word = words[n];
 			if (word.equals(REST)) break;
-			if (!word.equals(ARG) && !word.startsWith(input[n].toLowerCase(Locale.ROOT))) break;
+			if (!word.equals(ARG) && !word.toLowerCase(Locale.ROOT).startsWith(input[n].toLowerCase(Locale.ROOT))) break;
 			n++;
 		}
 		return n;

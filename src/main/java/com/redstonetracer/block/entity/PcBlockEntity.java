@@ -208,7 +208,7 @@ public class PcBlockEntity extends NetworkDeviceBlockEntity implements IpDevice 
 
 	private @Nullable NetworkDeviceBlockEntity remoteDevice() {
 		if (remoteHost == null || level == null || !level.isLoaded(remoteHost)) return null;
-		return level.getBlockEntity(remoteHost) instanceof NetworkDeviceBlockEntity d && d instanceof com.redstonetracer.shell.IosCli.Device ? d : null;
+		return blockEntityAt(remoteHost) instanceof NetworkDeviceBlockEntity d && d instanceof com.redstonetracer.shell.IosCli.Device ? d : null;
 	}
 
 	private ShellResult closeRemote(List<String> out) {
