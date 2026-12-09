@@ -56,6 +56,8 @@ plugs in but the link stays down, as in Packet Tracer.
 - VLANs, trunks (allowed VLAN lists, native VLAN mismatch warnings) and router-on-a-stick
 - Running and startup config: `copy running-config startup-config` / `write memory`, `show startup-config`,
   `erase startup-config`, and `reload`, which loses unsaved changes (it asks first)
+- `show interfaces [if]` explains why a link is down; `show ip interface [if]` shows ACLs, helper and NAT;
+  `show interfaces [if] switchport`; `show ip ospf`, `show ip ospf interface [brief]`
 - CDP: `show cdp neighbors [detail]` lists the routers, switches, IP phones and access points cabled to a device
 - Spanning tree (PVST+): root bridge election, blocked ports shown in amber, `root primary`, priorities, port cost,
   PortFast and BPDU guard. Turning it off with a loop in place causes a broadcast storm
