@@ -34,6 +34,9 @@ Right-click a device to open its window. The tabs depend on the device:
 
 Each device has a status light that shows whether it is booting, online or offline.
 
+**Undo** and **Redo** in a device window's title bar (or Ctrl+Z / Ctrl+Y) take back changes made in the window or its
+CLI. They never unplug cables. The Lab Board has its own Undo and Redo for goal edits.
+
 ### Cables
 
 Cables have their own creative tab: copper straight-through, copper cross-over, fiber, console, serial DCE/DTE, and
@@ -51,6 +54,11 @@ plugs in but the link stays down, as in Packet Tracer.
 - DHCP from servers or from routers (`ip dhcp pool`, `ip dhcp excluded-address`)
 - DNS, HTTP, email and FTP services on servers
 - VLANs, trunks and router-on-a-stick
+- Running and startup config: `copy running-config startup-config` / `write memory`, `show startup-config`,
+  `erase startup-config`, and `reload`, which loses unsaved changes (it asks first)
+- CDP: `show cdp neighbors [detail]` lists the routers, switches, IP phones and access points cabled to a device
+- Spanning tree (PVST+): root bridge election, blocked ports shown in amber, `root primary`, priorities, port cost,
+  PortFast and BPDU guard. Turning it off with a loop in place causes a broadcast storm
 - NAT and a simulated Internet
 - Device security: enable/console passwords, `service password-encryption`, banners, Telnet and SSH, standard and
   extended ACLs, and switch port security (sticky MACs, err-disabled ports)
@@ -79,10 +87,14 @@ Keys can be changed in Options -> Controls -> Redstone Tracer.
 ### Lab Board
 
 A Lab Board checks a lab for students. In creative mode (or as an operator), right-click it to set a title,
-instructions and goals: *can ping*, *can't ping*, *opens web page*, *looks up name*, *gets DHCP address*, and
-*command shows*. Devices are found by hostname, up to 64 blocks away. Goals are rechecked every 5 seconds.
+instructions and goals: *can ping*, *can't ping*, *opens web page*, *looks up name*, *gets DHCP address*,
+*command shows*, *has route to*, *interface is up*, *has VLAN*, *config has line* and *is root bridge*. Devices are found
+by hostname, up to 64 blocks away. Goals are rechecked every 5 seconds.
 
-When every goal passes, the board turns green and gives off a redstone signal. A comparator reads progress (0-15).
+Goals can be worth more than one point. Teachers can turn off auto-checking, so students press **Submit** instead,
+and can hide hints, so students see only whether each goal is done and not why it fails.
+
+When every goal passes, the board turns green and gives off a redstone signal. A comparator reads the score (0-15).
 Labs can be copied to the clipboard and pasted onto another board, even in another world.
 
 ### Ownership and locks
@@ -171,6 +183,7 @@ src/main/java/com/redstonetracer/     common (server) code
   shell/                               Linux shell and IOS CLIs for switches and routers
   lab/                                 Lab Board goals and checks
   network/                             client <-> server payloads
+  network/app/                         device window actions and state, one file per device type
 src/client/java/com/redstonetracer/client/
   screen/, screen/panel/               device windows, tabs and desktop apps
   render/                              cable rendering and packet animations

@@ -124,6 +124,11 @@ public class DesktopPanel extends Panel {
 	}
 
 	@Override
+	public void reloadFromState() {
+		for (Panel p : opened) if (p != null) p.reloadFromState();
+	}
+
+	@Override
 	public void onResponse(String action, JsonObject reply) {
 		for (Panel p : opened) if (p != null) p.onResponse(action, reply);
 	}

@@ -64,6 +64,11 @@ public class RouterConfigPanel extends SidebarPanel {
 		};
 	}
 
+	@Override
+	public void reloadFromState() {
+		loadFromState();
+	}
+
 	private void loadFromState() {
 		if (state().size() == 0) return;
 		loaded = true;
@@ -115,6 +120,7 @@ public class RouterConfigPanel extends SidebarPanel {
 		if (page.equals(SETTINGS)) {
 			field("hostname", fx, py, fw, "Router");
 			button("Set", fx + fw + 4, py, 40, b -> request("hostname.set", args("name", value("hostname"))));
+			startupButtons(px, py, pw, ph);
 			return;
 		}
 		if (page.equals(STATIC)) {
@@ -244,13 +250,14 @@ public class RouterConfigPanel extends SidebarPanel {
 			label(g, "Interfaces:", px, ry, 0xFFFFFFFF);
 			int ly = ry + 12;
 			for (JsonObject i : ifaces()) {
-				if (ly > py + ph - 10) break;
+				if (ly > py + ph - FIELD_H - 16) break;
 				g.fill(px, ly + 1, px + 6, ly + 7, dot(i));
 				String nat = str(i, "nat");
 				label(g, String.format("%-9s", str(i, "short")) + "  " + (str(i, "ip").isEmpty() ? "unassigned" : str(i, "ip") + " / " + str(i, "mask"))
 					+ "   " + linkText(i) + (nat.equals("INSIDE") ? "   NAT inside" : nat.equals("OUTSIDE") ? "   NAT outside" : ""), px + 10, ly, TEXT);
 				ly += 11;
 			}
+			startupStatus(g, px, py, pw, ph);
 			return;
 		}
 		if (page.equals(STATIC)) {

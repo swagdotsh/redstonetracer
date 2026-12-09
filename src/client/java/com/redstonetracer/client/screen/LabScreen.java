@@ -36,8 +36,8 @@ public class LabScreen extends Screen {
 	private int scroll;
 
 	private int left, top, right, bottom, listTop, listBottom;
-	private EditBox titleBox, notesBox, deviceBox, targetBox, expectBox;
-	private Button typeButton;
+	private EditBox titleBox, notesBox, deviceBox, targetBox, expectBox, pointsBox;
+	private Button typeButton, checkButton, autoButton, hintsButton, undoButton, redoButton;
 	private LabGoal.Type type = LabGoal.Type.PING;
 	private String sentTitle = "", sentNotes = "";
 
@@ -94,13 +94,55 @@ public class LabScreen extends Screen {
 			targetBox.setValue("");
 			expectBox.setValue("");
 		}
-		if (action.equals("lab.import") && messageOk) {
+		if ((action.equals("lab.import") || action.equals("lab.undo") || action.equals("lab.redo")) && messageOk) {
 			titleBox.setValue(str(state, "title"));
 			notesBox.setValue(str(state, "notes"));
 			sentTitle = str(state, "title");
 			sentNotes = str(state, "notes");
 		}
+		updateOptionButtons();
 		clampScroll();
+	}
+
+	private void updateOptionButtons() {
+		if (undoButton != null) {
+			String undo = str(state, "undo"), redo = str(state, "redo");
+			undoButton.active = !undo.isEmpty();
+			redoButton.active = !redo.isEmpty();
+			undoButton.setTooltip(undo.isEmpty() ? null : Tooltip.create(Component.literal("Undo: " + undo + "  (Ctrl+Z)")));
+			redoButton.setTooltip(redo.isEmpty() ? null : Tooltip.create(Component.literal("Redo: " + redo + "  (Ctrl+Y)")));
+		}
+		boolean auto = !state.has("autoCheck") || bool(state, "autoCheck");
+		if (checkButton != null) checkButton.setMessage(Component.literal(auto ? "Check now" : "Submit"));
+		if (autoButton != null) autoButton.setMessage(Component.literal("Auto: " + (auto ? "On" : "Off")));
+		if (hintsButton != null) hintsButton.setMessage(Component.literal("Hints: " + (!state.has("showHints") || bool(state, "showHints") ? "On" : "Off")));
+	}
+
+	private void undoRedo(boolean undo) {
+		if (!canEdit || str(state, undo ? "undo" : "redo").isEmpty()) return;
+		sendMeta();
+		request(undo ? "lab.undo" : "lab.redo", new JsonObject());
+	}
+
+	@Override
+	public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+		if (canEdit && !(getFocused() instanceof EditBox) && event.hasControlDownWithQuirk()) {
+			if (event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_Z) {
+				undoRedo(!event.hasShiftDown());
+				return true;
+			}
+			if (event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_Y) {
+				undoRedo(false);
+				return true;
+			}
+		}
+		return super.keyPressed(event);
+	}
+
+	private void toggleOption(String key) {
+		JsonObject a = new JsonObject();
+		a.addProperty(key, state.has(key) && !bool(state, key));
+		request("lab.options", a);
 	}
 
 	@Override
@@ -116,7 +158,7 @@ public class LabScreen extends Screen {
 		titleBox.setMaxLength(48);
 		titleBox.setValue(str(state, "title"));
 		titleBox.setHint(Component.literal("Lab title").withColor(0xFF707070));
-		notesBox = new EditBox(font, left + 6, top + 26, w - 12, 16, Component.literal("Instructions"));
+		notesBox = new EditBox(font, left + 6, top + 26, canEdit ? w - 12 - 80 : w - 12, 16, Component.literal("Instructions"));
 		notesBox.setMaxLength(400);
 		notesBox.setValue(str(state, "notes"));
 		notesBox.setHint(Component.literal("Instructions for students (optional)").withColor(0xFF707070));
@@ -124,6 +166,8 @@ public class LabScreen extends Screen {
 		if (canEdit) {
 			addRenderableWidget(titleBox);
 			addRenderableWidget(notesBox);
+			undoButton = addRenderableWidget(Button.builder(Component.literal("Undo"), b -> undoRedo(true)).bounds(right - 82, top + 26, 37, 16).build());
+			redoButton = addRenderableWidget(Button.builder(Component.literal("Redo"), b -> undoRedo(false)).bounds(right - 43, top + 26, 37, 16).build());
 		} else {
 			listTop = top + 26 + Math.min(3, Math.max(1, font.split(Component.literal(str(state, "notes")), w - 12).size())) * 10
 				+ (str(state, "notes").isEmpty() ? -10 : 2);
@@ -138,7 +182,7 @@ public class LabScreen extends Screen {
 			typeButton = addRenderableWidget(Button.builder(Component.literal(type.title), b -> cycleType()).bounds(x, editY, 100, 16).build());
 			typeButton.setTooltip(Tooltip.create(Component.literal("Click to change what this goal checks")));
 			x += 104;
-			int remaining = right - 6 - 44 - x;
+			int remaining = right - 6 - 44 - x - 30;
 			deviceBox = new EditBox(font, x, editY, remaining / 4, 16, Component.literal("Device"));
 			deviceBox.setMaxLength(32);
 			x += remaining / 4 + 4;
@@ -147,18 +191,32 @@ public class LabScreen extends Screen {
 			x += remaining * 3 / 8;
 			expectBox = new EditBox(font, x, editY, remaining * 3 / 8 - 4, 16, Component.literal("Expect"));
 			expectBox.setMaxLength(128);
+			x += remaining * 3 / 8;
+			pointsBox = new EditBox(font, x, editY, 26, 16, Component.literal("Points"));
+			pointsBox.setMaxLength(3);
+			pointsBox.setHint(Component.literal("pts").withColor(0xFF707070));
+			pointsBox.setTooltip(Tooltip.create(Component.literal("Points for this goal (blank: 1)")));
 			addRenderableWidget(deviceBox);
 			addRenderableWidget(targetBox);
 			addRenderableWidget(expectBox);
+			addRenderableWidget(pointsBox);
 			addRenderableWidget(Button.builder(Component.literal("Add"), b -> addGoal()).bounds(right - 46, editY, 40, 16).build());
 			updateHints();
 		}
 
-		int bw = canEdit ? (right - left - 12 - 12) / 4 : (right - left - 12 - 4) / 2;
+		int bw = canEdit ? (right - left - 12 - 20) / 6 : (right - left - 12 - 4) / 2;
 		int bx = left + 6;
-		addRenderableWidget(Button.builder(Component.literal("Check now"), b -> request("lab.check", new JsonObject()))
+		checkButton = addRenderableWidget(Button.builder(Component.literal("Check now"), b -> request("lab.check", new JsonObject()))
 			.bounds(bx, buttonsY, bw, 18).build());
 		bx += bw + 4;
+		if (canEdit) {
+			autoButton = addRenderableWidget(Button.builder(Component.literal("Auto"), b -> toggleOption("autoCheck")).bounds(bx, buttonsY, bw, 18).build());
+			autoButton.setTooltip(Tooltip.create(Component.literal("On: goals are checked every 5 seconds. Off: only when a student presses Submit.")));
+			bx += bw + 4;
+			hintsButton = addRenderableWidget(Button.builder(Component.literal("Hints"), b -> toggleOption("showHints")).bounds(bx, buttonsY, bw, 18).build());
+			hintsButton.setTooltip(Tooltip.create(Component.literal("On: students see why a goal fails. Off: only done / not done.")));
+			bx += bw + 4;
+		}
 		if (canEdit) {
 			Button copy = addRenderableWidget(Button.builder(Component.literal("Copy lab"), b -> copyLab()).bounds(bx, buttonsY, bw, 18).build());
 			copy.setTooltip(Tooltip.create(Component.literal("Copy this lab to the clipboard, to paste on another board or world")));
@@ -168,6 +226,7 @@ public class LabScreen extends Screen {
 			bx += bw + 4;
 		}
 		addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(bx, buttonsY, bw, 18).build());
+		updateOptionButtons();
 		clampScroll();
 	}
 
@@ -181,17 +240,20 @@ public class LabScreen extends Screen {
 	private void updateHints() {
 		deviceBox.setHint(Component.literal(type.deviceHint).withColor(0xFF707070));
 		targetBox.setHint(Component.literal(type.targetHint).withColor(0xFF707070));
-		targetBox.visible = type != LabGoal.Type.DHCP;
-		expectBox.visible = type == LabGoal.Type.OUTPUT;
-		expectBox.setHint(Component.literal("Text it shows").withColor(0xFF707070));
+		LabGoal sample = new LabGoal(type, "", "", "", "");
+		targetBox.visible = sample.hasTarget();
+		expectBox.visible = sample.hasExpect();
+		expectBox.setHint(Component.literal(type == LabGoal.Type.VLAN ? "Name (optional)" : "Text it shows").withColor(0xFF707070));
 	}
 
 	private void addGoal() {
 		JsonObject a = new JsonObject();
 		a.addProperty("type", type.name());
 		a.addProperty("device", deviceBox.getValue());
-		a.addProperty("target", type == LabGoal.Type.DHCP ? "" : targetBox.getValue());
-		a.addProperty("expect", type == LabGoal.Type.OUTPUT ? expectBox.getValue() : "");
+		LabGoal sample = new LabGoal(type, "", "", "", "");
+		a.addProperty("target", sample.hasTarget() ? targetBox.getValue() : "");
+		a.addProperty("expect", sample.hasExpect() ? expectBox.getValue() : "");
+		a.addProperty("points", pointsBox.getValue().isBlank() ? "1" : pointsBox.getValue());
 		request("lab.add", a);
 	}
 
@@ -203,8 +265,11 @@ public class LabScreen extends Screen {
 		for (JsonElement e : goals()) {
 			JsonObject g = e.getAsJsonObject(), out = new JsonObject();
 			for (String key : List.of("type", "device", "target", "expect", "label")) out.addProperty(key, str(g, key));
+			out.addProperty("points", Math.max(1, num(g, "points")));
 			list.add(out);
 		}
+		lab.addProperty("autoCheck", !state.has("autoCheck") || bool(state, "autoCheck"));
+		lab.addProperty("showHints", !state.has("showHints") || bool(state, "showHints"));
 		lab.add("goals", list);
 		minecraft.keyboardHandler.setClipboard(lab.toString());
 		message = "Copied " + list.size() + " goals to the clipboard.";
@@ -258,11 +323,13 @@ public class LabScreen extends Screen {
 			List<FormattedCharSequence> lines = font.split(Component.literal(str(state, "notes")), right - left - 12);
 			for (int i = 0; i < Math.min(3, lines.size()); i++, y += 10) g.text(font, lines.get(i), left + 6, y, MUTED, false);
 		}
-		String progress = total == 0 ? "No goals yet" : passed + " / " + total + " done";
+		int score = num(state, "score"), maxScore = num(state, "maxScore");
+		boolean weighted = maxScore != total;
+		String progress = total == 0 ? "No goals yet" : weighted ? score + " / " + maxScore + " points" : passed + " / " + total + " done";
 		int px = right - 6 - 92;
 		g.text(font, progress, right - 6 - font.width(progress), top + 4, done ? GOOD : TEXT, false);
 		g.fill(px, top + 15, right - 6, top + 20, 0xFF3A3F46);
-		if (total > 0) g.fill(px, top + 15, px + 92 * passed / total, top + 20, done ? GOOD : 0xFF4F8FD0);
+		if (total > 0) g.fill(px, top + 15, px + (weighted && maxScore > 0 ? 92 * score / maxScore : 92 * passed / total), top + 20, done ? GOOD : 0xFF4F8FD0);
 
 		JsonArray list = goals();
 		if (list.isEmpty()) {
@@ -281,7 +348,9 @@ public class LabScreen extends Screen {
 			int color = !checked ? 0xFF707070 : pass ? GOOD : BAD;
 			g.fill(left + 9, y + 3, left + 17, y + 11, color);
 			if (checked && pass) g.fill(left + 11, y + 5, left + 15, y + 9, 0xFF1E5A1E);
-			g.text(font, (index + 1) + ". " + trim(str(goal, "text"), textRight - left - 22 - font.width((index + 1) + ". ")),
+			int pts = num(goal, "points");
+			String suffix = pts > 1 ? "  (" + pts + " pts)" : "";
+			g.text(font, (index + 1) + ". " + trim(str(goal, "text"), textRight - left - 22 - font.width((index + 1) + ". " + suffix)) + suffix,
 				left + 22, y + 3, TEXT, false);
 			g.text(font, trim(checked ? str(goal, "detail") : "Not checked yet", textRight - left - 22), left + 22, y + 12, MUTED, false);
 			if (canEdit) {
@@ -296,12 +365,13 @@ public class LabScreen extends Screen {
 			int barY = listTop + (trackH - barH) * scroll / Math.max(1, list.size() - rows);
 			g.fill(right - 7, barY, right - 5, barY + barH, 0xFF6A717C);
 		}
-		if (canEdit && expectBox.visible) {
+		if (canEdit && type == LabGoal.Type.OUTPUT) {
 			g.text(font, "Type a show command, e.g. show ip ospf neighbor, and text it must contain, e.g. FULL", left + 6, listBottom + 3, MUTED, false);
 		} else if (!message.isEmpty()) {
 			g.text(font, trim(message, right - left - 12), left + 6, listBottom + 3, messageOk ? GOOD : BAD, false);
 		} else if (total > 0) {
-			g.text(font, done ? "Everything works! The board gives off a redstone signal." : "Checks run every 5 seconds.",
+			boolean auto = !state.has("autoCheck") || bool(state, "autoCheck");
+			g.text(font, done ? "Everything works! The board gives off a redstone signal." : auto ? "Checks run every 5 seconds." : "Press Submit to check your work.",
 				left + 6, listBottom + 3, done ? GOOD : MUTED, false);
 		}
 	}

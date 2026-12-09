@@ -30,8 +30,19 @@ public class LabBoardBlockEntity extends BlockEntity {
 	private final List<LabChecker.Result> results = new ArrayList<>();
 	private int timer = 20;
 	private boolean wasComplete;
+	private boolean autoCheck = true;
+	private boolean showHints = true;
 
 	public com.redstonetracer.service.Ownership ownership() { return ownership; }
+
+	private final com.redstonetracer.service.UndoHistory history = new com.redstonetracer.service.UndoHistory();
+
+	public com.redstonetracer.service.UndoHistory history() { return history; }
+
+	public void restored() {
+		timer = 20;
+		changed();
+	}
 
 	public LabBoardBlockEntity(BlockPos pos, BlockState state) {
 		super(ModBlockEntities.LAB_BOARD, pos, state);
@@ -52,13 +63,36 @@ public class LabBoardBlockEntity extends BlockEntity {
 		return n;
 	}
 
+	public int score() {
+		int n = 0;
+		for (int i = 0; i < Math.min(goals.size(), results.size()); i++) if (results.get(i).pass()) n += goals.get(i).points();
+		return n;
+	}
+
+	public int maxScore() {
+		int n = 0;
+		for (LabGoal g : goals) n += g.points();
+		return n;
+	}
+
+	public boolean isAutoCheck() { return autoCheck; }
+
+	public boolean showsHints() { return showHints; }
+
+	public void setOptions(boolean autoCheck, boolean showHints) {
+		this.autoCheck = autoCheck;
+		this.showHints = showHints;
+		timer = 20;
+		setChanged();
+	}
+
 	public boolean complete() {
 		return !goals.isEmpty() && results.size() == goals.size() && passed() == goals.size();
 	}
 
 	public int signal() {
 		if (goals.isEmpty() || results.size() != goals.size()) return 0;
-		return Math.round(15f * passed() / goals.size());
+		return Math.round(15f * score() / maxScore());
 	}
 
 	public void setMeta(String title, String notes) {
@@ -92,7 +126,8 @@ public class LabBoardBlockEntity extends BlockEntity {
 
 	private void changed() {
 		setChanged();
-		check(false);
+		if (autoCheck) check(false);
+		else results.clear();
 	}
 
 	public void check(boolean announce) {
@@ -129,7 +164,7 @@ public class LabBoardBlockEntity extends BlockEntity {
 	}
 
 	public void serverTick() {
-		if (goals.isEmpty()) return;
+		if (goals.isEmpty() || !autoCheck) return;
 		if (--timer > 0) return;
 		timer = CHECK_EVERY;
 		check(true);
@@ -141,6 +176,8 @@ public class LabBoardBlockEntity extends BlockEntity {
 		title = input.getStringOr("Title", "New lab");
 		ownership.load(input);
 		notes = input.getStringOr("Notes", "");
+		autoCheck = input.getBooleanOr("AutoCheck", true);
+		showHints = input.getBooleanOr("ShowHints", true);
 		goals.clear();
 		input.read("Goals", LabGoal.CODEC.listOf()).ifPresent(goals::addAll);
 		results.clear();
@@ -153,6 +190,8 @@ public class LabBoardBlockEntity extends BlockEntity {
 		output.putString("Title", title);
 		ownership.save(output);
 		output.putString("Notes", notes);
+		output.putBoolean("AutoCheck", autoCheck);
+		output.putBoolean("ShowHints", showHints);
 		output.store("Goals", LabGoal.CODEC.listOf(), List.copyOf(goals));
 	}
 }

@@ -863,10 +863,41 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 
 	@Override
 	public String prompt() {
-		return IosCli.gatedPrompt(this, IosCli.prompt(getHostname(), mode));
+		return com.redstonetracer.shell.StartupCli.prompt(this, IosCli.gatedPrompt(this, IosCli.prompt(getHostname(), mode)));
 	}
 
 	private final com.redstonetracer.service.DeviceSecurity security = new com.redstonetracer.service.DeviceSecurity();
+	private final com.redstonetracer.service.StartupConfig startup = new com.redstonetracer.service.StartupConfig();
+	private final com.redstonetracer.service.Cdp cdp = new com.redstonetracer.service.Cdp();
+
+	@Override
+	public com.redstonetracer.service.Cdp cdp() { return cdp; }
+
+	@Override
+	public int[] editingPhysicalPorts() { return new int[] {interfaces.get(editingIface).port}; }
+
+	@Override
+	public com.redstonetracer.service.StartupConfig startup() { return startup; }
+
+	@Override
+	public List<String> runningConfig() {
+		IosCli.Mode before = mode;
+		mode = IosCli.Mode.PRIVILEGED;
+		try {
+			return com.redstonetracer.shell.StartupCli.stripHeader(RouterCli.execute(this, "show running-config").lines());
+		} finally {
+			mode = before;
+		}
+	}
+
+	@Override
+	public void reloaded() {
+		mode = IosCli.Mode.USER;
+		arp.clear();
+		translations.clear();
+		dhcpBindings.clear();
+		sync();
+	}
 
 	@Override
 	public com.redstonetracer.service.DeviceSecurity security() { return security; }
@@ -929,6 +960,8 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 
 	@Override
 	public ShellResult runCommand(String line) {
+		ShellResult answered = com.redstonetracer.shell.StartupCli.answer(this, line);
+		if (answered != null) return answered;
 		ShellResult gated = IosCli.gate(this, line);
 		return gated != null ? gated : RouterCli.execute(this, line);
 	}
@@ -956,6 +989,8 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 	protected void loadAdditional(ValueInput input) {
 		super.loadAdditional(input);
 		input.read("Security", com.redstonetracer.service.DeviceSecurity.Saved.CODEC).ifPresentOrElse(security::load, security::reset);
+		startup.load(input);
+		input.read("Cdp", com.redstonetracer.service.Cdp.Saved.CODEC).ifPresentOrElse(cdp::load, cdp::reset);
 		routing.resetRip();
 		routing.resetOspf();
 		input.read("Routing", com.redstonetracer.service.RoutingConfig.Saved.CODEC).ifPresent(routing::load);
@@ -1028,6 +1063,8 @@ public class RouterBlockEntity extends NetworkDeviceBlockEntity implements IpDev
 	protected void saveAdditional(ValueOutput output) {
 		super.saveAdditional(output);
 		output.store("Security", com.redstonetracer.service.DeviceSecurity.Saved.CODEC, security.save());
+		startup.save(output);
+		if (!cdp.isDefault()) output.store("Cdp", com.redstonetracer.service.Cdp.Saved.CODEC, cdp.save());
 		output.store("Routing", com.redstonetracer.service.RoutingConfig.Saved.CODEC, routing.save());
 		output.putInt("PortLayout", 2);
 		List<SavedInterface> saved = new ArrayList<>();

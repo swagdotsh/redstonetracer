@@ -138,6 +138,12 @@ public class ServicesPanel extends Panel {
 	}
 
 	@Override
+	public void reloadFromState() {
+		onShown();
+		set("mail.domain", str(svc(), "domain"));
+	}
+
+	@Override
 	public void onResponse(String action, JsonObject reply) {
 		if (action.equals("service.set") || action.equals("state")) {
 			if (action.equals("state")) onShown();

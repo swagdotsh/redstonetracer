@@ -2,7 +2,7 @@ package com.redstonetracer.lab;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.redstonetracer.Codecs;
+import com.redstonetracer.CodecTestUtil;
 import com.redstonetracer.lab.LabGoal.Type;
 import org.junit.jupiter.api.Test;
 
@@ -40,8 +40,44 @@ class LabGoalTest {
 	@Test
 	void savesAndLoads() {
 		LabGoal goal = new LabGoal(Type.OUTPUT, "R1", "show ip route", "O 10.0.0.0", "OSPF route");
-		assertEquals(goal, Codecs.roundTrip(LabGoal.CODEC, goal));
-		assertEquals(new LabGoal(Type.PING, "", "", "", ""), Codecs.parse(LabGoal.CODEC, "{\"Type\":\"whatever\"}"),
+		assertEquals(goal, CodecTestUtil.roundTrip(LabGoal.CODEC, goal));
+		assertEquals(new LabGoal(Type.PING, "", "", "", ""), CodecTestUtil.parse(LabGoal.CODEC, "{\"Type\":\"whatever\"}"),
 			"labs pasted from a newer version still load");
+	}
+
+	@Test
+	void describesNewGoals() {
+		assertEquals("R1 has a route to 10.0.2.1", new LabGoal(Type.ROUTE, "R1", "10.0.2.1", "", "").describe());
+		assertEquals("S1 Gi0/1 is up", new LabGoal(Type.INTERFACE_UP, "S1", "Gi0/1", "", "").describe());
+		assertEquals("S1 has VLAN 10 named Sales", new LabGoal(Type.VLAN, "S1", "10", "Sales", "").describe());
+		assertEquals("S1 has VLAN 10", new LabGoal(Type.VLAN, "S1", "10", "", "").describe());
+		assertEquals("R1's config has \"service password-encryption\"",
+			new LabGoal(Type.CONFIG, "R1", "service password-encryption", "", "").describe());
+		assertEquals("S1 is the root bridge for VLAN 1", new LabGoal(Type.STP_ROOT, "S1", "", "", "").describe());
+		assertEquals("S1 is the root bridge for VLAN 20", new LabGoal(Type.STP_ROOT, "S1", "20", "", "").describe());
+	}
+
+	@Test
+	void validatesNewGoals() {
+		assertEquals("Enter an IP address, e.g. 10.0.2.1.", new LabGoal(Type.ROUTE, "R1", "10.0.2", "", "").validate());
+		assertNull(new LabGoal(Type.ROUTE, "R1", "10.0.2.1", "", "").validate());
+		assertEquals("Enter a VLAN id from 1 to 4094.", new LabGoal(Type.VLAN, "S1", "5000", "", "").validate());
+		assertEquals("Enter a VLAN id from 1 to 4094.", new LabGoal(Type.VLAN, "S1", "ten", "", "").validate());
+		assertNull(new LabGoal(Type.VLAN, "S1", "10", "", "").validate());
+		assertNull(new LabGoal(Type.STP_ROOT, "S1", "", "", "").validate(), "blank means VLAN 1");
+		assertNotNull(new LabGoal(Type.STP_ROOT, "S1", "0", "", "").validate());
+		assertEquals("Enter config line.", new LabGoal(Type.CONFIG, "R1", " ", "", "").validate());
+		assertEquals(1, new LabGoal(Type.STP_ROOT, "S1", "", "", "").stpVlan());
+	}
+
+	@Test
+	void pointsAreClampedAndDefaultToOne() {
+		assertEquals(1, new LabGoal(Type.PING, "PC1", "1.1.1.1", "", "").points());
+		assertEquals(1, new LabGoal(Type.PING, "PC1", "1.1.1.1", "", "", 0).points());
+		assertEquals(LabGoal.MAX_POINTS, new LabGoal(Type.PING, "PC1", "1.1.1.1", "", "", 9999).points());
+		LabGoal goal = new LabGoal(Type.VLAN, "S1", "10", "Sales", "", 5);
+		assertEquals(goal, CodecTestUtil.roundTrip(LabGoal.CODEC, goal));
+		assertEquals(1, CodecTestUtil.parse(LabGoal.CODEC, "{\"Type\":\"PING\",\"Device\":\"PC1\"}").points(),
+			"labs saved before points existed load with 1 point per goal");
 	}
 }

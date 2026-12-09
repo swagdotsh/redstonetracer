@@ -263,6 +263,19 @@ public abstract class NetworkDeviceBlockEntity extends BlockEntity {
 		}
 	}
 
+	private final com.redstonetracer.service.UndoHistory history = new com.redstonetracer.service.UndoHistory();
+
+	public com.redstonetracer.service.UndoHistory history() { return history; }
+
+	public void restored() {
+		sync();
+	}
+
+	public void reboot() {
+		uptimeTicks = 0;
+		setChanged();
+	}
+
 	public boolean isBooting() {
 		return uptimeTicks < BOOT_TICKS;
 	}
@@ -340,8 +353,12 @@ public abstract class NetworkDeviceBlockEntity extends BlockEntity {
 	public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
 		CompoundTag tag = saveCustomOnly(registries);
 		for (String key : java.util.List.copyOf(tag.keySet())) {
-			if (!key.equals("Links") && !key.equals("Mac") && !key.equals("Hostname")) tag.remove(key);
+			if (!syncsToClient(key)) tag.remove(key);
 		}
 		return tag;
+	}
+
+	protected boolean syncsToClient(String key) {
+		return key.equals("Links") || key.equals("Mac") || key.equals("Hostname");
 	}
 }

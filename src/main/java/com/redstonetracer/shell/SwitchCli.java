@@ -76,6 +76,7 @@ public final class SwitchCli {
 
 	static {
 		SecurityCli.register(CLI);
+		StpCli.register(CLI);
 		CLI.add(IosCli.INTERFACE, "switchport port-security", "Only let known MAC addresses use this port", (c, out) ->
 			eachSecure(c.device(), out, ps -> ps.enabled = true));
 		CLI.add(IosCli.INTERFACE, "no switchport port-security", "Turn port security off", (c, out) ->
@@ -407,6 +408,9 @@ public final class SwitchCli {
 		out.add("!");
 		sw.security().globalConfig().forEach(out::add);
 		if (!sw.security().globalConfig().isEmpty()) out.add("!");
+		StpCli.globalConfig(sw).forEach(out::add);
+		CdpCli.globalConfig(sw.cdp()).forEach(out::add);
+		out.add("!");
 		for (Map.Entry<Integer, String> v : sw.getVlans().entrySet()) {
 			if (v.getKey() == 1) continue;
 			out.add("vlan " + v.getKey());
@@ -430,6 +434,8 @@ public final class SwitchCli {
 			for (String m : ps.staticMacs) out.add(" switchport port-security mac-address " + Mac.dotted(m));
 			for (String m : ps.stickyMacs) out.add(" switchport port-security mac-address sticky " + Mac.dotted(m));
 			if (ps.violation != PortSecurity.Violation.SHUTDOWN) out.add(" switchport port-security violation " + ps.violation.name().toLowerCase(java.util.Locale.ROOT));
+			StpCli.interfaceConfig(sw, port).forEach(out::add);
+			CdpCli.interfaceConfig(sw.cdp(), port).forEach(out::add);
 			if (sw.isShutdown(port)) out.add(" shutdown");
 			out.add("!");
 		}

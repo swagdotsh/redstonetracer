@@ -53,6 +53,9 @@ public final class NetworkSimulator {
 		final Map<BlockPos, Visit> visits = new HashMap<>();
 		final List<Visit> hosts = new ArrayList<>();
 		final List<String> problems = new ArrayList<>();
+		final Stp.Cache stp = new Stp.Cache();
+		@Nullable String storm;
+		final java.util.Set<BlockPos> rejected = new java.util.HashSet<>();
 
 		void problem(@Nullable String text) {
 			if (text != null && problems.size() < 8 && !problems.contains(text)) problems.add(text);
@@ -65,6 +68,7 @@ public final class NetworkSimulator {
 		ArrayDeque<Visit> queue = new ArrayDeque<>();
 		domain.problem(linkProblem(src, srcPort));
 		for (NetworkDeviceBlockEntity.Neighbor n : src.neighbors(srcPort)) {
+			if (blockedOnArrival(domain, n, srcTag)) continue;
 			enqueue(domain, queue, new Visit(n.device(), n.port(), srcTag, -1, src.getBlockPos(), srcPort, 1));
 		}
 
@@ -76,11 +80,13 @@ public final class NetworkSimulator {
 			}
 			int vlan = bridge.ingressVlan(visit.inPort(), visit.tag());
 			if (vlan < 0) {
+				domain.rejected.add(visit.device().getBlockPos());
 				domain.problem(visit.device().getHostname() + " " + visit.device().portName(visit.inPort()) + ": "
 					+ bridge.ingressProblem(visit.inPort(), visit.tag()));
 				continue;
 			}
 			if (!bridge.admit(visit.inPort(), srcMac)) {
+				domain.rejected.add(visit.device().getBlockPos());
 				domain.problem(visit.device().getHostname() + " " + visit.device().portName(visit.inPort())
 					+ ": port security dropped the frame from MAC " + Mac.dotted(srcMac));
 				continue;
@@ -94,13 +100,44 @@ public final class NetworkSimulator {
 				if (kind == com.redstonetracer.net.Cables.PortKind.CONSOLE || kind == com.redstonetracer.net.Cables.PortKind.RS232) continue;
 				int tag = bridge.egressTag(port, vlan);
 				if (tag < 0) continue;
+				if (domain.stp.blocks(device, port, vlan)) continue;
 				if (port != visit.inPort()) domain.problem(linkProblem(device, port));
 				for (NetworkDeviceBlockEntity.Neighbor n : device.neighbors(port)) {
+					if (blockedOnArrival(domain, n, tag)) continue;
+					if (port != visit.inPort() && domain.storm == null && n.device() instanceof Bridge far
+						&& far.ingressVlan(n.port(), tag) >= 0 && domain.visits.containsKey(n.device().getBlockPos())
+						&& !domain.rejected.contains(n.device().getBlockPos())) {
+						domain.storm = stormReason(domain, device, n.device(), vlan);
+					}
 					enqueue(domain, queue, new Visit(n.device(), n.port(), tag, -1, device.getBlockPos(), port, visit.hops() + 1));
 				}
 			}
 		}
+		if (domain.storm != null) {
+			domain.hosts.clear();
+			domain.problems.addFirst(domain.storm);
+		}
 		return domain;
+	}
+
+	private static boolean blockedOnArrival(Domain domain, NetworkDeviceBlockEntity.Neighbor n, int tag) {
+		if (!(n.device() instanceof com.redstonetracer.block.entity.SwitchBlockEntity sw)) return false;
+		if (n.port() >= com.redstonetracer.block.entity.SwitchBlockEntity.PORTS) return false;
+		int vlan = sw.ingressVlan(n.port(), tag);
+		return vlan >= 0 && domain.stp.blocks(sw, n.port(), vlan);
+	}
+
+	private static String stormReason(Domain domain, NetworkDeviceBlockEntity a, NetworkDeviceBlockEntity b, int vlan) {
+		List<String> off = new ArrayList<>();
+		for (Visit v : domain.visits.values()) {
+			if (v.device() instanceof com.redstonetracer.block.entity.SwitchBlockEntity sw && !sw.stpEnabled(vlan)) off.add(sw.getHostname());
+		}
+		off.sort(null);
+		String where = "Broadcast storm in VLAN " + vlan + ": frames loop forever between " + a.getHostname() + " and " + b.getHostname();
+		if (!off.isEmpty()) {
+			return where + " because spanning tree is off on " + String.join(", ", off) + " (turn it back on: spanning-tree vlan " + vlan + ")";
+		}
+		return where + ". There's a switching loop that spanning tree can't see: remove the extra cable";
 	}
 
 	private static void enqueue(Domain domain, ArrayDeque<Visit> queue, Visit v) {
@@ -190,6 +227,7 @@ public final class NetworkSimulator {
 	}
 
 	private static String arpFailure(IpDevice current, int iface, String nextHop, String dst, Domain domain) {
+		if (domain.storm != null) return domain.storm;
 		NetworkDeviceBlockEntity be = current.asBlockEntity();
 		int phys = current.physicalPort(iface);
 		if (!be.isLinkUp(phys)) {

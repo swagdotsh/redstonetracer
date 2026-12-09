@@ -15,6 +15,11 @@ public class IpConfigApp extends Panel {
 		loadFromState();
 	}
 
+	@Override
+	public void reloadFromState() {
+		loadFromState();
+	}
+
 	private void loadFromState() {
 		JsonObject s = state();
 		if (s.size() == 0) return;

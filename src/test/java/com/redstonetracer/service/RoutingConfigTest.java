@@ -2,7 +2,7 @@ package com.redstonetracer.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.redstonetracer.Codecs;
+import com.redstonetracer.CodecTestUtil;
 import com.redstonetracer.service.RoutingConfig.OspfNetwork;
 import com.redstonetracer.service.RoutingConfig.Protocol;
 import java.util.List;
@@ -132,7 +132,7 @@ class RoutingConfigTest {
 
 		RoutingConfig loaded = new RoutingConfig();
 		loaded.ospfNetworks.add(new OspfNetwork("1.1.1.1", "0.0.0.0", 9));
-		loaded.load(Codecs.roundTrip(RoutingConfig.Saved.CODEC, c.save()));
+		loaded.load(CodecTestUtil.roundTrip(RoutingConfig.Saved.CODEC, c.save()));
 		assertEquals(c.save(), loaded.save());
 		assertEquals(c.runningConfig(), loaded.runningConfig());
 	}
@@ -140,7 +140,7 @@ class RoutingConfigTest {
 	@Test
 	void emptySaveLoadsAsDefaults() {
 		RoutingConfig loaded = new RoutingConfig();
-		loaded.load(Codecs.parse(RoutingConfig.Saved.CODEC, "{}"));
+		loaded.load(CodecTestUtil.parse(RoutingConfig.Saved.CODEC, "{}"));
 		assertEquals(new RoutingConfig().save(), loaded.save());
 	}
 }

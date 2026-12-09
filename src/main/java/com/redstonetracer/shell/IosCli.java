@@ -17,6 +17,11 @@ public final class IosCli<D extends NetworkDeviceBlockEntity & IosCli.Device> {
 		Mode getMode();
 		void setMode(Mode mode);
 		default @org.jspecify.annotations.Nullable DeviceSecurity security() { return null; }
+		default com.redstonetracer.service.@org.jspecify.annotations.Nullable StartupConfig startup() { return null; }
+		default List<String> runningConfig() { return List.of(); }
+		default void reloaded() {}
+		default com.redstonetracer.service.@org.jspecify.annotations.Nullable Cdp cdp() { return null; }
+		default int[] editingPhysicalPorts() { return new int[0]; }
 	}
 
 	public static final String ARG = "<arg>";
@@ -76,10 +81,8 @@ public final class IosCli<D extends NetworkDeviceBlockEntity & IosCli.Device> {
 			out.add("Enter configuration commands, one per line.  End with CNTL/Z.");
 			c.device().setMode(Mode.CONFIG);
 		});
-		add(Mode.PRIVILEGED, "write memory", "Save the configuration", (c, out) -> {
-			out.add("Building configuration...");
-			out.add("[OK]  (Redstone Tracer saves every change automatically.)");
-		});
+		StartupCli.register(this);
+		CdpCli.register(this);
 		add(Mode.USER, "exit", "Exit the session", (c, out) -> out.add("(Close the window with Esc.)"));
 		add(Mode.PRIVILEGED, "exit", "Exit to user mode", (c, out) -> c.device().setMode(Mode.USER));
 		add(Mode.CONFIG, "exit", "Exit configuration mode", (c, out) -> c.device().setMode(Mode.PRIVILEGED));

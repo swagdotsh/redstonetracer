@@ -2,7 +2,7 @@ package com.redstonetracer.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.redstonetracer.Codecs;
+import com.redstonetracer.CodecTestUtil;
 import com.redstonetracer.service.PortSecurity.Verdict;
 import com.redstonetracer.service.PortSecurity.Violation;
 import java.util.List;
@@ -105,7 +105,7 @@ class PortSecurityTest {
 		ps.admit(PC3);
 
 		PortSecurity loaded = new PortSecurity();
-		loaded.load(Codecs.roundTrip(PortSecurity.Saved.CODEC, ps.save(4)));
+		loaded.load(CodecTestUtil.roundTrip(PortSecurity.Saved.CODEC, ps.save(4)));
 		assertTrue(loaded.enabled);
 		assertEquals(3, loaded.maximum);
 		assertEquals(Violation.RESTRICT, loaded.violation);
