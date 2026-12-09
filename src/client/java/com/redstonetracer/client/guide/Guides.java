@@ -583,7 +583,7 @@ public final class Guides {
 			interface fa0/5 / switchport voice vlan 20
 			switchport port-security   show port-security
 			switchport trunk allowed vlan add 30   switchport trunk native vlan 99
-			show logging
+			show logging   show interfaces fa0/1   show interfaces fa0/1 switchport
 			show spanning-tree   spanning-tree vlan 1 root primary
 			spanning-tree portfast   spanning-tree bpduguard enable</pre>
 			<h3>Router (IOS)</h3>
@@ -591,6 +591,8 @@ public final class Guides {
 			show ip nat translations   show running-config
 			copy running-config startup-config   reload
 			show cdp neighbors   show cdp neighbors detail
+			show interfaces g0/0   show ip interface g0/0
+			show ip ospf interface brief
 			show ip arp   clear arp-cache
 			interface g0/0 / ip address IP MASK / no shutdown
 			interface g0/0.10 / encapsulation dot1Q 10

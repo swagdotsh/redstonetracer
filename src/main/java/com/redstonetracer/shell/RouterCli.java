@@ -415,6 +415,7 @@ public final class RouterCli {
 	static {
 		SecurityCli.register(CLI);
 		RoutingCli.register(CLI);
+		InterfacesCli.registerRouter(CLI);
 	}
 
 	static String learnedLine(RouterBlockEntity r, com.redstonetracer.net.DynamicRouting.Learned l) {

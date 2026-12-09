@@ -81,6 +81,7 @@ public final class SwitchCli {
 	static {
 		SecurityCli.register(CLI);
 		StpCli.register(CLI);
+		InterfacesCli.registerSwitch(CLI);
 		CLI.add(IosCli.INTERFACE, "switchport port-security", "Only let known MAC addresses use this port", (c, out) ->
 			eachSecure(c.device(), out, ps -> ps.enabled = true));
 		CLI.add(IosCli.INTERFACE, "no switchport port-security", "Turn port security off", (c, out) ->
