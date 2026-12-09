@@ -795,6 +795,7 @@ public final class RouterCli {
 		out.add("!");
 		r.security().globalConfig().forEach(out::add);
 		if (!r.security().globalConfig().isEmpty()) out.add("!");
+		CdpCli.globalConfig(r.cdp()).forEach(out::add);
 		for (int index = 0; index < r.ifaceCount(); index++) {
 			RouterBlockEntity.Interface i = r.iface(index);
 			out.add("interface " + r.fullIfaceName(index));
@@ -807,6 +808,7 @@ public final class RouterCli {
 			if (i.aclIn != 0) out.add(" ip access-group " + i.aclIn + " in");
 			if (i.aclOut != 0) out.add(" ip access-group " + i.aclOut + " out");
 			if (RouterBlockEntity.isSerial(index) && i.clockRate > 0) out.add(" clock rate " + i.clockRate);
+			if (!i.isSub()) CdpCli.interfaceConfig(r.cdp(), i.port).forEach(out::add);
 			if (i.shutdown) out.add(" shutdown");
 			out.add("!");
 		}

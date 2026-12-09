@@ -49,6 +49,8 @@ public final class Guides {
 			<h3>Windows</h3>
 			<p>Right-click a device to open it. Tabs along the top: <b>Config</b> (settings, like Packet Tracer's Config tab),
 			<b>Desktop</b> (apps), <b>Services</b> (servers), and <b>Terminal</b>/<b>CLI</b>.</p>
+			<p><b>Undo</b> and <b>Redo</b> in the title bar (or Ctrl+Z and Ctrl+Y) take back changes made in the window or the
+			CLI. They never unplug cables.</p>
 			<h3>Survival and multiplayer</h3>
 			<p>Everything can be crafted, mostly from <b>copper</b>, iron and redstone: open the recipe book once you have a copper
 			ingot. Ethernet cables are string + copper + string; add redstone for a cross-over cable, light blue dye for a console
@@ -227,6 +229,67 @@ public final class Guides {
 			 switchport mode trunk
 			show interfaces trunk</pre>
 			<p>Next: <a href="guide:stick">routing between VLANs -&gt;</a></p>"""),
+
+		guide("save", "Saving configs", """
+			<h2>Running and startup config</h2>
+			<p>Routers and switches keep two configs, like real Cisco gear:</p>
+			<table border="1">
+			<tr><td><b>running-config</b></td><td>what the device is doing now. Every command changes it.</td></tr>
+			<tr><td><b>startup-config</b></td><td>what it loads when it starts. Only changes when you save.</td></tr>
+			</table>
+			<pre>copy running-config startup-config
+			write memory
+			show startup-config</pre>
+			<p><code>reload</code> restarts the device. Anything you didn't save is lost, so it asks first:</p>
+			<pre>R1#reload
+			System configuration has been modified. Save? [yes/no]: no
+			Proceed with reload? [confirm]</pre>
+			<p><code>erase startup-config</code> (or <code>write erase</code>) then <code>reload</code> puts a device back to a blank
+			config. Cables stay plugged in.</p>
+			<p>The Config tab's Settings page shows whether the startup config is saved, with <b>Save</b> and <b>Erase</b> buttons.</p>
+			<p class="note">Your world still saves everything: unsaved changes are only lost when the device reloads. Devices
+			from before this version start with their current config saved.</p>
+			<h3>CDP: who's on the other end?</h3>
+			<p>Cisco Discovery Protocol tells a router or switch about the Cisco devices cabled to it: switches, routers, IP phones
+			and access points. PCs don't send CDP.</p>
+			<pre>show cdp neighbors
+			show cdp neighbors detail</pre>
+			<p>The detail view shows each neighbor's IP address, which helps when you've forgotten how a lab is wired.
+			<code>no cdp enable</code> on an interface (towards an ISP, say) or <code>no cdp run</code> turns it off.</p>"""),
+
+		guide("stp", "Spanning tree (STP)", """
+			<h2>Spanning tree</h2>
+			<p>Two cables between switches give a spare path if one breaks, but they also make a <b>loop</b>. A broadcast
+			(like ARP) would go round the loop forever: a <b>broadcast storm</b>. Spanning tree stops this by blocking one port
+			in every loop. If a cable breaks, the blocked port takes over.</p>
+			<p>Switches run spanning tree for every VLAN on their own (PVST+). A blocked port's end of the cable turns
+			<b>amber</b>.</p>
+			<h3>How it picks</h3>
+			<ol>
+			<li><b>Root bridge</b>: the switch with the lowest bridge ID (priority, then MAC address).</li>
+			<li><b>Root port</b>: on every other switch, the port with the cheapest path to the root
+			(100 Mb/s costs 19, 1 Gb/s costs 4).</li>
+			<li><b>Designated port</b>: on each link, the end closer to the root forwards.</li>
+			<li>Every other port <b>blocks</b>.</li>
+			</ol>
+			<h3>Try it</h3>
+			<p>Cable three switches in a triangle, then on any of them:</p>
+			<pre>show spanning-tree
+			show spanning-tree vlan 1
+			show spanning-tree summary</pre>
+			<p>Pick the root yourself (lower priority wins, in steps of 4096):</p>
+			<pre>configure terminal
+			spanning-tree vlan 1 root primary
+			spanning-tree vlan 1 priority 4096</pre>
+			<h3>Edge ports</h3>
+			<pre>interface fa0/1
+			spanning-tree portfast
+			spanning-tree bpduguard enable</pre>
+			<p>With <b>BPDU guard</b>, plugging a switch into the port err-disables it. Unplug the switch, then
+			<code>shutdown</code> and <code>no shutdown</code> to bring the port back.</p>
+			<p class="tip"><code>no spanning-tree vlan 1</code> turns spanning tree off. With a loop, VLAN 1 then fills with a
+			broadcast storm and nothing on it can ping.</p>
+			<p class="note">Ports go straight to forwarding here: the 30-second listening and learning wait isn't simulated.</p>"""),
 
 		guide("stick", "Router on a stick", """
 			<h2>Router on a stick</h2>
@@ -428,14 +491,25 @@ public final class Guides {
 			<tr><td><b>looks up name</b></td><td>PC1's DNS can resolve www.office.mc</td></tr>
 			<tr><td><b>gets DHCP address</b></td><td>Laptop1 got its address from DHCP</td></tr>
 			<tr><td><b>command shows</b></td><td>on R1, <code>show ip ospf neighbor</code> contains <code>FULL</code></td></tr>
+			<tr><td><b>has route to</b></td><td>R1 has a route to 10.0.2.1 (from any source: connected, static, RIP or OSPF)</td></tr>
+			<tr><td><b>interface is up</b></td><td>S1 gi0/1 is up (cabled, right cable, not shut down)</td></tr>
+			<tr><td><b>has VLAN</b></td><td>S1 has VLAN 10, optionally named Sales</td></tr>
+			<tr><td><b>config has line</b></td><td>R1's running config has <code>service password-encryption</code></td></tr>
+			<tr><td><b>is root bridge</b></td><td>S1 is the spanning tree root for VLAN 1 (or another VLAN)</td></tr>
 			</table>
+			<p>Give a goal more than one point by typing a number in the <b>pts</b> box. The board then shows a score.</p>
 			<h3>For students</h3>
 			<p>Right-click the board to see the checklist. Each goal shows why it fails, e.g. "Request timed out" or
 			"No device named PC1". Goals are checked every 5 seconds; <b>Check now</b> also shows the packets.</p>
+			<h3>Settings</h3>
+			<ul>
+			<li><b>Auto: Off</b> stops the 5-second checks. Students press <b>Submit</b> when they think they're done.</li>
+			<li><b>Hints: Off</b> hides why a goal fails: students only see done or not done.</li>
+			</ul>
 			<h3>Extras</h3>
 			<ul>
 			<li>When every goal passes, the board turns green and gives off a <b>redstone signal</b>: open a door to the next room.</li>
-			<li>A comparator reads how far along the lab is (0-15).</li>
+			<li>A comparator reads how far along the lab is (0-15), by points.</li>
 			<li><b>Copy lab</b> puts the lab on the clipboard; <b>Paste lab</b> loads it onto another board, even in another world.</li>
 			<li>Checks don't add to ACL counters or trip port security.</li>
 			</ul>"""),
@@ -495,10 +569,14 @@ public final class Guides {
 			interface fa0/1 / switchport access vlan 10
 			interface gi0/1 / switchport mode trunk
 			interface fa0/5 / switchport voice vlan 20
-			switchport port-security   show port-security</pre>
+			switchport port-security   show port-security
+			show spanning-tree   spanning-tree vlan 1 root primary
+			spanning-tree portfast   spanning-tree bpduguard enable</pre>
 			<h3>Router (IOS)</h3>
 			<pre>show ip interface brief   show ip route
 			show ip nat translations   show running-config
+			copy running-config startup-config   reload
+			show cdp neighbors   show cdp neighbors detail
 			show ip arp   clear arp-cache
 			interface g0/0 / ip address IP MASK / no shutdown
 			interface g0/0.10 / encapsulation dot1Q 10

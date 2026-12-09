@@ -2,7 +2,7 @@ package com.redstonetracer.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.redstonetracer.Codecs;
+import com.redstonetracer.CodecTestUtil;
 import com.redstonetracer.service.DeviceSecurity.Login;
 import com.redstonetracer.service.DeviceSecurity.Stage;
 import com.redstonetracer.service.DeviceSecurity.User;
@@ -155,7 +155,7 @@ class DeviceSecurityTest {
 		s.motd = "hi";
 
 		DeviceSecurity loaded = new DeviceSecurity();
-		loaded.load(Codecs.roundTrip(DeviceSecurity.Saved.CODEC, s.save()));
+		loaded.load(CodecTestUtil.roundTrip(DeviceSecurity.Saved.CODEC, s.save()));
 		assertEquals(s.save(), loaded.save());
 		assertEquals(s.globalConfig(), loaded.globalConfig());
 		assertEquals(s.lineConfig(), loaded.lineConfig());
@@ -164,7 +164,7 @@ class DeviceSecurityTest {
 	@Test
 	void unknownLoginModesFallBack() {
 		DeviceSecurity s = new DeviceSecurity();
-		s.load(Codecs.parse(DeviceSecurity.Saved.CODEC, "{\"ConsoleLogin\":\"MAGIC\",\"VtyLogin\":\"MAGIC\"}"));
+		s.load(CodecTestUtil.parse(DeviceSecurity.Saved.CODEC, "{\"ConsoleLogin\":\"MAGIC\",\"VtyLogin\":\"MAGIC\"}"));
 		assertEquals(Login.NONE, s.consoleLogin);
 		assertEquals(Login.LINE, s.vtyLogin);
 	}

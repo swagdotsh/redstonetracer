@@ -63,6 +63,23 @@ public abstract class Panel {
 
 	public void onShown() {}
 
+	public void reloadFromState() {}
+
+	protected void startupButtons(int px, int py, int pw, int ph) {
+		int by = py + ph - FIELD_H;
+		button("Save", px + pw - 112, by, 54, b -> request("config.save"));
+		button("Erase", px + pw - 54, by, 54, b -> request("config.erase"));
+	}
+
+	protected void startupStatus(GuiGraphicsExtractor g, int px, int py, int pw, int ph) {
+		JsonObject s = state().has("startup") && state().get("startup").isJsonObject() ? state().getAsJsonObject("startup") : new JsonObject();
+		boolean exists = s.has("exists") && s.get("exists").getAsBoolean();
+		boolean modified = s.has("modified") && s.get("modified").getAsBoolean();
+		String text = !exists ? "Startup config: none saved. A reload starts this device blank."
+			: modified ? "Startup config: unsaved changes. Save keeps them after a reload." : "Startup config: saved";
+		label(g, text, px, py + ph - FIELD_H + 4, !exists || modified ? 0xFFFFC266 : GOOD);
+	}
+
 	protected JsonObject state() { return screen.state(); }
 
 	protected void request(String action, JsonObject args) { screen.request(action, args); }

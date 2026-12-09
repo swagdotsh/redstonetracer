@@ -74,6 +74,11 @@ public final class LabChecker {
 			case DNS -> dns(device, goal);
 			case DHCP -> dhcp(device, goal);
 			case OUTPUT -> output(device, goal);
+			case ROUTE -> route(device, goal);
+			case INTERFACE_UP -> interfaceUp(device, goal);
+			case VLAN -> vlan(device, goal);
+			case CONFIG -> config(device, goal);
+			case STP_ROOT -> stpRoot(device, goal);
 		};
 	}
 
@@ -149,6 +154,72 @@ public final class LabChecker {
 		}
 		boolean found = text.contains(squash(goal.expect()));
 		return new Result(found, found ? "Found \"" + goal.expect() + "\"" : "\"" + goal.expect() + "\" isn't in the output");
+	}
+
+	private static Result route(NetworkDeviceBlockEntity device, LabGoal goal) {
+		if (!(device instanceof IpDevice ip)) return Result.fail(goal.device() + " doesn't route packets");
+		String dst = goal.target().strip();
+		IpDevice.Route r = ip.route(dst);
+		if (r == null) return Result.fail(NetworkSimulator.noRoute(ip, dst));
+		String via = r.nextHop().equals(dst) ? "directly connected" : "via " + r.nextHop();
+		return Result.ok("Out " + ip.ifaceLabel(r.port()) + ", " + via);
+	}
+
+	private static Result interfaceUp(NetworkDeviceBlockEntity device, LabGoal goal) {
+		String name = goal.target().strip();
+		int port;
+		String down = null;
+		if (device instanceof RouterBlockEntity r) {
+			int index = r.parseInterface(name);
+			if (index < 0) return Result.fail(goal.device() + " has no interface " + name);
+			port = r.physicalPort(index);
+			if (r.iface(index).shutdown) down = r.fullIfaceName(index) + " is shut down (no shutdown to enable it)";
+		} else if (device instanceof SwitchBlockEntity s) {
+			port = s.parseInterface(name);
+			if (port < 0) return Result.fail(goal.device() + " has no interface " + name);
+		} else {
+			return Result.fail(goal.device() + " isn't a router or switch");
+		}
+		if (down == null && !device.isLinkUp(port)) {
+			down = NetworkSimulator.linkProblem(device, port);
+			if (down == null) down = device.portName(port) + (device.link(port) == null ? " has no cable plugged in" : " is down");
+		}
+		return down == null ? Result.ok(device.portName(port) + " is up") : Result.fail(down);
+	}
+
+	private static Result vlan(NetworkDeviceBlockEntity device, LabGoal goal) {
+		if (!(device instanceof SwitchBlockEntity s)) return Result.fail(goal.device() + " isn't a switch");
+		int id = goal.vlanId();
+		String name = s.getVlans().get(id);
+		if (name == null) return Result.fail(goal.device() + " has no VLAN " + id);
+		if (!goal.expect().isBlank() && !name.equalsIgnoreCase(goal.expect().strip())) {
+			return Result.fail("VLAN " + id + " is named " + name + ", not " + goal.expect().strip());
+		}
+		return Result.ok("VLAN " + id + " (" + name + ") exists");
+	}
+
+	private static Result config(NetworkDeviceBlockEntity device, LabGoal goal) {
+		ShellResult result;
+		if (device instanceof RouterBlockEntity r) result = asPrivileged(r, () -> RouterCli.execute(r, "show running-config"));
+		else if (device instanceof SwitchBlockEntity s) result = asPrivileged(s, () -> SwitchCli.execute(s, "show running-config"));
+		else return Result.fail(goal.device() + " isn't a router or switch");
+		String want = squash(goal.target());
+		for (String line : result.lines()) {
+			if (squash(line).equals(want)) return Result.ok("Found \"" + goal.target().strip() + "\"");
+		}
+		return Result.fail("\"" + goal.target().strip() + "\" isn't in the running config");
+	}
+
+	private static Result stpRoot(NetworkDeviceBlockEntity device, LabGoal goal) {
+		if (!(device instanceof SwitchBlockEntity s)) return Result.fail(goal.device() + " isn't a switch");
+		int vlan = goal.stpVlan();
+		if (!s.getVlans().containsKey(vlan)) return Result.fail(goal.device() + " has no VLAN " + vlan);
+		if (!s.stpEnabled(vlan)) return Result.fail("Spanning tree is off for VLAN " + vlan + " on " + goal.device());
+		com.redstonetracer.net.SpanningTree<SwitchBlockEntity> tree = com.redstonetracer.net.Stp.tree(s, vlan);
+		if (tree.isRoot(s)) return Result.ok(goal.device() + " is the root (priority " + s.bridgeId(vlan).priority() + ")");
+		SwitchBlockEntity root = tree.root(s);
+		return Result.fail("The root is " + (root == null ? "another switch" : root.getHostname() + " (priority " + root.bridgeId(vlan).priority() + ")")
+			+ ", not " + goal.device() + " (priority " + s.bridgeId(vlan).priority() + ")");
 	}
 
 	private static ShellResult asPrivileged(IosCli.Device d, java.util.function.Supplier<ShellResult> run) {

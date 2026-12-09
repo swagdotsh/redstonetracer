@@ -47,7 +47,31 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 		).apply(i, SavedVlan::new));
 	}
 
+	public record SavedStp(String mode, Map<Integer, Integer> priorities, List<Integer> disabled, List<Integer> portfast, List<Integer> bpduGuard,
+						   List<Integer> tripped, Map<Integer, Integer> costs, Map<Integer, Integer> portPriorities) {
+		private static final Codec<Map<Integer, Integer>> INT_MAP = Codec.unboundedMap(Codec.STRING.xmap(Integer::parseInt, String::valueOf), Codec.INT);
+		public static final Codec<SavedStp> CODEC = RecordCodecBuilder.create(i -> i.group(
+			Codec.STRING.optionalFieldOf("Mode", "pvst").forGetter(SavedStp::mode),
+			INT_MAP.optionalFieldOf("Priorities", Map.of()).forGetter(SavedStp::priorities),
+			Codec.INT.listOf().optionalFieldOf("Disabled", List.of()).forGetter(SavedStp::disabled),
+			Codec.INT.listOf().optionalFieldOf("Portfast", List.of()).forGetter(SavedStp::portfast),
+			Codec.INT.listOf().optionalFieldOf("BpduGuard", List.of()).forGetter(SavedStp::bpduGuard),
+			Codec.INT.listOf().optionalFieldOf("Tripped", List.of()).forGetter(SavedStp::tripped),
+			INT_MAP.optionalFieldOf("Costs", Map.of()).forGetter(SavedStp::costs),
+			INT_MAP.optionalFieldOf("PortPriorities", Map.of()).forGetter(SavedStp::portPriorities)
+		).apply(i, SavedStp::new));
+	}
+
 	private final Map<String, MacEntry> macTable = new LinkedHashMap<>();
+	private String stpMode = "pvst";
+	private final TreeMap<Integer, Integer> stpPriority = new TreeMap<>();
+	private final java.util.TreeSet<Integer> stpDisabled = new java.util.TreeSet<>();
+	private final boolean[] portfast = new boolean[PORTS];
+	private final boolean[] bpduGuard = new boolean[PORTS];
+	private final boolean[] bpduTripped = new boolean[PORTS];
+	private final int[] stpCost = new int[PORTS];
+	private final int[] portPriority = new int[PORTS];
+	private int blockedMask;
 	private IosCli.Mode mode = IosCli.Mode.USER;
 	private final boolean[] shutdown = new boolean[PORTS];
 	private final boolean[] trunk = new boolean[PORTS];
@@ -63,6 +87,7 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 	public SwitchBlockEntity(BlockPos pos, BlockState state) {
 		super(ModBlockEntities.SWITCH, pos, state, PORTS + 1, "Switch");
 		resetVlans();
+		resetStp();
 	}
 
 	private void resetVlans() {
@@ -72,6 +97,134 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 		Arrays.fill(voiceVlan, 0);
 		vlans.clear();
 		vlans.put(1, "default");
+	}
+
+	private void resetStp() {
+		stpMode = "pvst";
+		stpPriority.clear();
+		stpDisabled.clear();
+		Arrays.fill(portfast, false);
+		Arrays.fill(bpduGuard, false);
+		Arrays.fill(bpduTripped, false);
+		Arrays.fill(stpCost, 0);
+		Arrays.fill(portPriority, com.redstonetracer.net.SpanningTree.DEFAULT_PORT_PRIORITY);
+	}
+
+	public String getStpMode() { return stpMode; }
+
+	public void setStpMode(String mode) {
+		stpMode = mode;
+		setChanged();
+	}
+
+	public boolean stpEnabled(int vlan) { return !stpDisabled.contains(vlan); }
+
+	public void setStpEnabled(int vlan, boolean on) {
+		if (on) stpDisabled.remove(vlan);
+		else stpDisabled.add(vlan);
+		setChanged();
+	}
+
+	public java.util.SortedSet<Integer> stpDisabledVlans() { return stpDisabled; }
+
+	public int stpPriority(int vlan) { return stpPriority.getOrDefault(vlan, com.redstonetracer.net.SpanningTree.DEFAULT_PRIORITY); }
+
+	public void setStpPriority(int vlan, int priority) {
+		if (priority == com.redstonetracer.net.SpanningTree.DEFAULT_PRIORITY) stpPriority.remove(vlan);
+		else stpPriority.put(vlan, priority);
+		setChanged();
+	}
+
+	public Map<Integer, Integer> stpPriorities() { return stpPriority; }
+
+	public com.redstonetracer.net.SpanningTree.BridgeId bridgeId(int vlan) {
+		return new com.redstonetracer.net.SpanningTree.BridgeId(stpPriority(vlan) + vlan, getMac());
+	}
+
+	public com.redstonetracer.net.SpanningTree.PortId stpPortId(int port) {
+		return new com.redstonetracer.net.SpanningTree.PortId(portPriority[port], port + 1);
+	}
+
+	public int getPortPriority(int port) { return portPriority[port]; }
+
+	public void setPortPriority(int port, int priority) {
+		portPriority[port] = priority;
+		setChanged();
+	}
+
+	public int getStpCostSetting(int port) { return stpCost[port]; }
+
+	public void setStpCost(int port, int cost) {
+		stpCost[port] = cost;
+		setChanged();
+	}
+
+	public int stpCost(int port) {
+		if (stpCost[port] > 0) return stpCost[port];
+		int speed = linkSpeed(port);
+		return com.redstonetracer.net.SpanningTree.defaultCost(speed > 0 ? speed : portSpeed(port));
+	}
+
+	public boolean isPortfast(int port) { return portfast[port]; }
+
+	public void setPortfast(int port, boolean on) {
+		portfast[port] = on;
+		setChanged();
+	}
+
+	public boolean hasBpduGuard(int port) { return bpduGuard[port]; }
+
+	public void setBpduGuard(int port, boolean on) {
+		bpduGuard[port] = on;
+		setChanged();
+	}
+
+	public boolean isBpduGuardTripped(int port) { return port < PORTS && bpduTripped[port]; }
+
+	public List<Integer> vlansOn(int port) {
+		List<Integer> out = new ArrayList<>();
+		for (int vlan : vlans.keySet()) if (egressTag(port, vlan) >= 0) out.add(vlan);
+		return out;
+	}
+
+	public boolean isStpBlocked(int port) {
+		return port >= 0 && port < PORTS && (blockedMask >> port & 1) != 0;
+	}
+
+	@Override
+	public void serverTick(BlockState state) {
+		super.serverTick(state);
+		if (level == null || level.getGameTime() % 20 != 0) return;
+		boolean changed = false;
+		for (int port = 0; port < PORTS; port++) {
+			if (!bpduGuard[port] || bpduTripped[port]) continue;
+			if (activePeer(port) instanceof SwitchBlockEntity peer && peer.sendsBpdus(link(port).peerPort())) {
+				bpduTripped[port] = true;
+				forgetPort(port);
+				changed = true;
+			}
+		}
+		int mask = 0;
+		for (int vlan : vlans.keySet()) {
+			if (!stpEnabled(vlan)) continue;
+			com.redstonetracer.net.SpanningTree<SwitchBlockEntity> tree = null;
+			for (int port = 0; port < PORTS; port++) {
+				if (!isLinkUp(port) || egressTag(port, vlan) < 0) continue;
+				if (tree == null) tree = com.redstonetracer.net.Stp.tree(this, vlan);
+				if (!tree.forwards(this, port)) mask |= 1 << port;
+			}
+		}
+		if (mask != blockedMask) {
+			blockedMask = mask;
+			changed = true;
+		}
+		if (changed) sync();
+	}
+
+	public boolean sendsBpdus(int port) {
+		if (port >= PORTS || !isPortEnabled(port)) return false;
+		for (int vlan : vlansOn(port)) if (stpEnabled(vlan)) return true;
+		return false;
 	}
 
 	public static boolean isGigabit(int port) {
@@ -141,19 +294,23 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 	public void setShutdown(int port, boolean off) {
 		shutdown[port] = off;
 		if (off) forgetPort(port);
-		else portSecurity[port].errDisabled = false;
+		else {
+			portSecurity[port].errDisabled = false;
+			bpduTripped[port] = false;
+		}
 		sync();
 	}
 
 	@Override
 	public boolean isPortEnabled(int port) {
-		return port >= PORTS || (!shutdown[port] && !portSecurity[port].errDisabled);
+		return port >= PORTS || (!shutdown[port] && !portSecurity[port].errDisabled && !bpduTripped[port]);
 	}
 
 	@Override
 	public @org.jspecify.annotations.Nullable String portDownReason(int port) {
 		if (port >= PORTS) return null;
 		if (portSecurity[port].errDisabled) return "is err-disabled by port security (shutdown, then no shutdown, to bring it back)";
+		if (bpduTripped[port]) return "is err-disabled by BPDU guard: a switch is plugged into it (unplug it, then shutdown and no shutdown)";
 		return shutdown[port] ? "is shut down (no shutdown to enable it)" : null;
 	}
 
@@ -177,7 +334,7 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 
 	public com.redstonetracer.service.PortSecurity portSecurity(int port) { return portSecurity[port]; }
 
-	public boolean isErrDisabled(int port) { return port < PORTS && portSecurity[port].errDisabled; }
+	public boolean isErrDisabled(int port) { return port < PORTS && (portSecurity[port].errDisabled || bpduTripped[port]); }
 
 	public void portSecurityChanged(int port) {
 		if (!portSecurity[port].errDisabled && !portSecurity[port].enabled) forgetPort(port);
@@ -315,10 +472,39 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 
 	@Override
 	public String prompt() {
-		return IosCli.gatedPrompt(this, IosCli.prompt(getHostname(), mode));
+		return com.redstonetracer.shell.StartupCli.prompt(this, IosCli.gatedPrompt(this, IosCli.prompt(getHostname(), mode)));
 	}
 
 	private final com.redstonetracer.service.DeviceSecurity security = new com.redstonetracer.service.DeviceSecurity();
+	private final com.redstonetracer.service.StartupConfig startup = new com.redstonetracer.service.StartupConfig();
+	private final com.redstonetracer.service.Cdp cdp = new com.redstonetracer.service.Cdp();
+
+	@Override
+	public com.redstonetracer.service.Cdp cdp() { return cdp; }
+
+	@Override
+	public int[] editingPhysicalPorts() { return editingPorts.clone(); }
+
+	@Override
+	public com.redstonetracer.service.StartupConfig startup() { return startup; }
+
+	@Override
+	public List<String> runningConfig() {
+		IosCli.Mode before = mode;
+		mode = IosCli.Mode.PRIVILEGED;
+		try {
+			return com.redstonetracer.shell.StartupCli.stripHeader(SwitchCli.execute(this, "show running-config").lines());
+		} finally {
+			mode = before;
+		}
+	}
+
+	@Override
+	public void reloaded() {
+		mode = IosCli.Mode.USER;
+		macTable.clear();
+		sync();
+	}
 
 	@Override
 	public com.redstonetracer.service.DeviceSecurity security() { return security; }
@@ -336,6 +522,8 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 
 	@Override
 	public ShellResult runCommand(String line) {
+		ShellResult answered = com.redstonetracer.shell.StartupCli.answer(this, line);
+		if (answered != null) return answered;
 		ShellResult gated = IosCli.gate(this, line);
 		return gated != null ? gated : SwitchCli.execute(this, line);
 	}
@@ -344,6 +532,8 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 	protected void loadAdditional(ValueInput input) {
 		super.loadAdditional(input);
 		input.read("Security", com.redstonetracer.service.DeviceSecurity.Saved.CODEC).ifPresentOrElse(security::load, security::reset);
+		startup.load(input);
+		input.read("Cdp", com.redstonetracer.service.Cdp.Saved.CODEC).ifPresentOrElse(cdp::load, cdp::reset);
 		Arrays.fill(shutdown, false);
 		for (com.redstonetracer.service.PortSecurity ps : portSecurity) ps.load(new com.redstonetracer.service.PortSecurity().save(0));
 		input.read("PortSecurity", com.redstonetracer.service.PortSecurity.Saved.CODEC.listOf()).ifPresent(list -> list.forEach(s -> {
@@ -353,6 +543,9 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 			if (p >= 0 && p < PORTS) shutdown[p] = true;
 		}));
 		resetVlans();
+		resetStp();
+		input.read("Stp", SavedStp.CODEC).ifPresent(this::loadStp);
+		blockedMask = input.getIntOr("StpBlocked", 0);
 		input.read("Vlans", SavedVlan.CODEC.listOf()).ifPresent(list -> list.forEach(v -> vlans.put(v.id(), v.name())));
 		input.read("Ports", SavedPort.CODEC.listOf()).ifPresent(list -> list.forEach(p -> {
 			if (p.port() < 0 || p.port() >= PORTS) return;
@@ -367,6 +560,8 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 	protected void saveAdditional(ValueOutput output) {
 		super.saveAdditional(output);
 		output.store("Security", com.redstonetracer.service.DeviceSecurity.Saved.CODEC, security.save());
+		startup.save(output);
+		if (!cdp.isDefault()) output.store("Cdp", com.redstonetracer.service.Cdp.Saved.CODEC, cdp.save());
 		List<Integer> off = new ArrayList<>();
 		for (int p = 0; p < PORTS; p++) if (shutdown[p]) off.add(p);
 		output.store("ShutdownPorts", Codec.INT.listOf(), off);
@@ -385,5 +580,39 @@ public class SwitchBlockEntity extends NetworkDeviceBlockEntity implements IosCl
 			}
 		}
 		output.store("Ports", SavedPort.CODEC.listOf(), ports);
+		output.store("Stp", SavedStp.CODEC, saveStp());
+		output.putInt("StpBlocked", blockedMask);
+	}
+
+	private static List<Integer> flagged(boolean[] flags) {
+		List<Integer> out = new ArrayList<>();
+		for (int p = 0; p < flags.length; p++) if (flags[p]) out.add(p);
+		return out;
+	}
+
+	private SavedStp saveStp() {
+		Map<Integer, Integer> costs = new TreeMap<>(), prios = new TreeMap<>();
+		for (int p = 0; p < PORTS; p++) {
+			if (stpCost[p] > 0) costs.put(p, stpCost[p]);
+			if (portPriority[p] != com.redstonetracer.net.SpanningTree.DEFAULT_PORT_PRIORITY) prios.put(p, portPriority[p]);
+		}
+		return new SavedStp(stpMode, Map.copyOf(stpPriority), List.copyOf(stpDisabled), flagged(portfast), flagged(bpduGuard), flagged(bpduTripped),
+			costs, prios);
+	}
+
+	private void loadStp(SavedStp s) {
+		stpMode = s.mode();
+		stpPriority.putAll(s.priorities());
+		stpDisabled.addAll(s.disabled());
+		for (int p : s.portfast()) if (p >= 0 && p < PORTS) portfast[p] = true;
+		for (int p : s.bpduGuard()) if (p >= 0 && p < PORTS) bpduGuard[p] = true;
+		for (int p : s.tripped()) if (p >= 0 && p < PORTS) bpduTripped[p] = true;
+		s.costs().forEach((p, c) -> { if (p >= 0 && p < PORTS) stpCost[p] = c; });
+		s.portPriorities().forEach((p, c) -> { if (p >= 0 && p < PORTS) portPriority[p] = c; });
+	}
+
+	@Override
+	protected boolean syncsToClient(String key) {
+		return key.equals("StpBlocked") || super.syncsToClient(key);
 	}
 }

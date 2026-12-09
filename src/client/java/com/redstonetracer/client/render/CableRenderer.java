@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.redstonetracer.block.DeviceBlock;
 import com.redstonetracer.block.entity.AccessPointBlockEntity;
 import com.redstonetracer.block.entity.NetworkDeviceBlockEntity;
+import com.redstonetracer.block.entity.SwitchBlockEntity;
 import com.redstonetracer.client.config.ClientConfig;
 import com.redstonetracer.registry.ModBlocks;
 import net.minecraft.client.Minecraft;
@@ -38,6 +39,8 @@ public class CableRenderer<T extends NetworkDeviceBlockEntity> implements BlockE
 	private static final int WIFI_COLOR = 0x3FD0E8;
 	private static final int WIFI_OFF_COLOR = 0x8A8F98;
 	private static final int RANGE_SEGMENTS = 96;
+	private static final int BLOCKED_COLOR = 0xFFA500;
+	private static final int BLOCKED_SEGMENTS = 3;
 
 	public static class State extends BlockEntityRenderState {
 		final List<Cable> cables = new ArrayList<>();
@@ -45,7 +48,8 @@ public class CableRenderer<T extends NetworkDeviceBlockEntity> implements BlockE
 		int wifiColor = 0;
 	}
 
-	record Cable(Vec3 start, Vec3 end, int startBlockLight, int endBlockLight, int startSkyLight, int endSkyLight, int color, boolean striped) {}
+	record Cable(Vec3 start, Vec3 end, int startBlockLight, int endBlockLight, int startSkyLight, int endSkyLight, int color, boolean striped,
+				 boolean startBlocked, boolean endBlocked) {}
 
 	@Override
 	public State createRenderState() {
@@ -83,7 +87,9 @@ public class CableRenderer<T extends NetworkDeviceBlockEntity> implements BlockE
 			state.cables.add(new Cable(start, end,
 				level.getBrightness(LightLayer.BLOCK, startLightPos), level.getBrightness(LightLayer.BLOCK, endLightPos),
 				level.getBrightness(LightLayer.SKY, startLightPos), level.getBrightness(LightLayer.SKY, endLightPos),
-				type == null ? LEGACY_COLOR : type.color, type == Cables.CableType.CROSSOVER));
+				type == null ? LEGACY_COLOR : type.color, type == Cables.CableType.CROSSOVER,
+				device instanceof SwitchBlockEntity sw && sw.isStpBlocked(port),
+				level.getBlockEntity(link.peer()) instanceof SwitchBlockEntity peer && peer.isStpBlocked(link.peerPort())));
 		}
 	}
 
@@ -171,7 +177,10 @@ public class CableRenderer<T extends NetworkDeviceBlockEntity> implements BlockE
 		int light = LightCoordsUtil.pack(block, sky);
 		float shade = k % 2 == (backwards ? 1 : 0) ? 0.8F : 1.0F;
 		if (cable.striped() && (k / 3) % 2 == 1) shade *= 0.45F;
-		float r = (cable.color() >> 16 & 0xFF) / 255.0F, gr = (cable.color() >> 8 & 0xFF) / 255.0F, b = (cable.color() & 0xFF) / 255.0F;
+		boolean amber = cable.startBlocked() && k <= BLOCKED_SEGMENTS || cable.endBlocked() && k >= SEGMENTS - BLOCKED_SEGMENTS;
+		int color = amber ? BLOCKED_COLOR : cable.color();
+		if (amber) shade = Math.max(shade, 0.9F);
+		float r = (color >> 16 & 0xFF) / 255.0F, gr = (color >> 8 & 0xFF) / 255.0F, b = (color & 0xFF) / 255.0F;
 
 		float x = dx * progress;
 		float z = dz * progress;

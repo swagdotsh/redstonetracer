@@ -57,6 +57,7 @@ public class DeviceScreen extends Screen {
 	private boolean requestedState = false;
 	private String owner = "";
 	private boolean locked, canLock;
+	private String undoLabel = "", redoLabel = "";
 
 	private int left, top, right, bottom;
 
@@ -158,16 +159,21 @@ public class DeviceScreen extends Screen {
 		if (reply.has("owner")) owner = reply.get("owner").getAsString();
 		if (reply.has("locked")) locked = reply.get("locked").getAsBoolean();
 		if (reply.has("canLock")) canLock = reply.get("canLock").getAsBoolean();
+		if (reply.has("undo")) undoLabel = reply.get("undo").getAsString();
+		if (reply.has("redo")) redoLabel = reply.get("redo").getAsString();
 		boolean ok = !reply.has("ok") || reply.get("ok").getAsBoolean();
 		String message = reply.has("message") ? reply.get("message").getAsString() : "";
 		if (!message.isEmpty() || !ok) setStatus(message, ok);
+		boolean restored = action.equals("device.undo") || action.equals("device.redo") || action.equals("device.changed");
 		for (Tab tab : tabs) {
 			try {
+				if (restored) tab.panel().reloadFromState();
 				tab.panel().onResponse(action, reply);
 			} catch (RuntimeException e) {
 				com.redstonetracer.RedstoneTracer.LOGGER.error("Device window failed to handle '{}'", action, e);
 			}
 		}
+		if (restored && tabs.get(active).panel() != terminal) relayout();
 	}
 
 	public void receiveOutput(List<String> lines, boolean clear, String prompt) {
@@ -210,6 +216,30 @@ public class DeviceScreen extends Screen {
 		return canLock ? right - 6 - font.width(lockLabel()) - 8 : -1;
 	}
 
+	private int redoButtonLeft() {
+		int edge = lockButtonLeft() >= 0 ? lockButtonLeft() - 4 : right - 4;
+		return edge - font.width("Redo") - 8;
+	}
+
+	private int undoButtonLeft() {
+		return redoButtonLeft() - 2 - font.width("Undo") - 8;
+	}
+
+	private boolean overTitleButton(double mx, double my, int x, String label) {
+		return mx >= x && mx < x + font.width(label) + 8 && my >= top + 1 && my < top + TITLE_BAR - 1;
+	}
+
+	private void undoRedo(boolean undo) {
+		if ((undo ? undoLabel : redoLabel).isEmpty()) return;
+		request(undo ? "device.undo" : "device.redo", new JsonObject());
+	}
+
+	private void drawTitleButton(GuiGraphicsExtractor g, int x, String label, boolean enabled, int mouseX, int mouseY) {
+		boolean hover = enabled && overTitleButton(mouseX, mouseY, x, label);
+		g.fill(x, top + 1, x + font.width(label) + 8, top + TITLE_BAR - 1, !enabled ? 0xFF353A42 : hover ? 0xFF5A6474 : 0xFF4A505A);
+		g.text(font, label, x + 4, top + 3, enabled ? 0xFFFFFFFF : 0xFF6C727C, false);
+	}
+
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		double mx = event.x(), my = event.y();
@@ -218,6 +248,14 @@ public class DeviceScreen extends Screen {
 			JsonObject args = new JsonObject();
 			args.addProperty("locked", !locked);
 			request("device.lock", args);
+			return true;
+		}
+		if (overTitleButton(mx, my, undoButtonLeft(), "Undo")) {
+			undoRedo(true);
+			return true;
+		}
+		if (overTitleButton(mx, my, redoButtonLeft(), "Redo")) {
+			undoRedo(false);
 			return true;
 		}
 		int tabTop = top + TITLE_BAR;
@@ -245,6 +283,16 @@ public class DeviceScreen extends Screen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (tabs.get(active).panel().keyPressed(event)) return true;
+		if (tabs.get(active).panel() != terminal && event.hasControlDownWithQuirk()) {
+			if (event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_Z) {
+				undoRedo(!event.hasShiftDown());
+				return true;
+			}
+			if (event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_Y) {
+				undoRedo(false);
+				return true;
+			}
+		}
 		return super.keyPressed(event);
 	}
 
@@ -262,6 +310,9 @@ public class DeviceScreen extends Screen {
 			g.text(font, lockLabel(), lx + 4, top + 3, 0xFFFFFFFF, false);
 			infoRight = lx - 6;
 		}
+		drawTitleButton(g, undoButtonLeft(), "Undo", !undoLabel.isEmpty(), mouseX, mouseY);
+		drawTitleButton(g, redoButtonLeft(), "Redo", !redoLabel.isEmpty(), mouseX, mouseY);
+		infoRight = undoButtonLeft() - 6;
 		String info = locked ? "Locked" + (owner.isEmpty() ? "" : " by " + owner) : owner.isEmpty() ? "" : "Owner: " + owner;
 		if (!info.isEmpty()) g.text(font, info, infoRight - font.width(info), top + 3, locked ? 0xFFFFC266 : 0xFFA8B0BC, false);
 		g.fill(left, top + TITLE_BAR, right, bottom, COLOR_TAB);
@@ -284,11 +335,13 @@ public class DeviceScreen extends Screen {
 		tabs.get(active).panel().render(g, mouseX, mouseY);
 
 		g.fill(left, bottom - STATUS_BAR, right, bottom, 0xFF181B20);
-		if (!status.isEmpty()) {
-			String text = status;
+		String hint = !undoLabel.isEmpty() && overTitleButton(mouseX, mouseY, undoButtonLeft(), "Undo") ? "Undo: " + undoLabel
+			: !redoLabel.isEmpty() && overTitleButton(mouseX, mouseY, redoButtonLeft(), "Redo") ? "Redo: " + redoLabel : "";
+		if (!hint.isEmpty() || !status.isEmpty()) {
+			String text = hint.isEmpty() ? status : hint + "   (Ctrl+Z / Ctrl+Y)";
 			int max = right - left - 12;
 			if (font.width(text) > max) text = font.plainSubstrByWidth(text, max - font.width("…")) + "…";
-			g.text(font, text, left + 6, bottom - STATUS_BAR + 2, statusOk ? 0xFFB8E0B8 : Panel.BAD, false);
+			g.text(font, text, left + 6, bottom - STATUS_BAR + 2, !hint.isEmpty() ? 0xFFD8DCE4 : statusOk ? 0xFFB8E0B8 : Panel.BAD, false);
 		}
 
 		super.extractRenderState(g, mouseX, mouseY, a);

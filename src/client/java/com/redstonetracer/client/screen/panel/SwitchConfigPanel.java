@@ -64,6 +64,12 @@ public class SwitchConfigPanel extends SidebarPanel {
 		if (screen != null && (action.equals("port.set") || action.equals("state") || action.startsWith("switch."))) relayout();
 	}
 
+	@Override
+	public void reloadFromState() {
+		set("hostname", str(state(), "hostname"));
+		vlanFieldsFor = -1;
+	}
+
 	private void toggle(int p) {
 		JsonObject a = new JsonObject();
 		a.addProperty("port", p);
@@ -77,6 +83,7 @@ public class SwitchConfigPanel extends SidebarPanel {
 			int fw = Math.min(150, pw - 100 - 50);
 			field("hostname", px + 100, py, fw, "Switch");
 			button("Set", px + 104 + fw, py, 40, b -> request("hostname.set", args("name", value("hostname"))));
+			startupButtons(px, py, pw, ph);
 			return;
 		}
 		if (page.equals(VLANS)) {
@@ -166,6 +173,7 @@ public class SwitchConfigPanel extends SidebarPanel {
 				label(g, "blue bar: trunk   G1/G2: Gigabit uplinks (switches and routers plug in there first)", px, ly + 11, MUTED);
 			}
 			label(g, "MAC " + Mac.dotted(str(state(), "mac")).toUpperCase(), px, ly + 25, MUTED);
+			startupStatus(g, px, py, pw, ph);
 			return;
 		}
 		if (page.equals(VLANS)) {

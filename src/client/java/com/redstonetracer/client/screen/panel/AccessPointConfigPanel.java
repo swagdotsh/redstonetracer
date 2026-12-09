@@ -37,6 +37,11 @@ public class AccessPointConfigPanel extends SidebarPanel {
 		return obj(state(), "ap");
 	}
 
+	@Override
+	public void reloadFromState() {
+		loadFromState();
+	}
+
 	private void loadFromState() {
 		if (state().size() == 0) return;
 		loaded = true;

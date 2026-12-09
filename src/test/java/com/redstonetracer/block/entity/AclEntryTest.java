@@ -2,7 +2,7 @@ package com.redstonetracer.block.entity;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.redstonetracer.Codecs;
+import com.redstonetracer.CodecTestUtil;
 import com.redstonetracer.block.entity.RouterBlockEntity.AclEntry;
 import com.redstonetracer.net.Flow;
 import org.junit.jupiter.api.Test;
@@ -86,12 +86,12 @@ class AclEntryTest {
 
 	@Test
 	void savesAndLoads() {
-		assertEquals(DENY_WEB, Codecs.roundTrip(AclEntry.CODEC, DENY_WEB));
+		assertEquals(DENY_WEB, CodecTestUtil.roundTrip(AclEntry.CODEC, DENY_WEB));
 	}
 
 	@Test
 	void oldStandardEntriesStillLoad() {
-		AclEntry e = Codecs.parse(AclEntry.CODEC, "{\"Permit\":true,\"Address\":\"10.0.0.0\",\"Wildcard\":\"0.255.255.255\"}");
+		AclEntry e = CodecTestUtil.parse(AclEntry.CODEC, "{\"Permit\":true,\"Address\":\"10.0.0.0\",\"Wildcard\":\"0.255.255.255\"}");
 		assertEquals(new AclEntry(true, "10.0.0.0", "0.255.255.255"), e);
 	}
 }

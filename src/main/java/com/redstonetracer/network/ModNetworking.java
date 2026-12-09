@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import com.redstonetracer.net.PacketTrace;
+import com.redstonetracer.network.app.AppHandler;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -68,10 +69,18 @@ public final class ModNetworking {
 				ServerPlayNetworking.send(player, new AppPayloads.Response(payload.pos(), payload.action(), setLock(player, device, payload.json())));
 				return;
 			}
+			if (payload.action().equals("device.undo") || payload.action().equals("device.redo")) {
+				ServerPlayNetworking.send(player, new AppPayloads.Response(payload.pos(), payload.action(),
+					undoRedo(player, device, payload.action().equals("device.undo"))));
+				return;
+			}
 			PacketTrace.start();
 			String reply;
 			try {
-				reply = AppHandler.handle(device, payload.action(), payload.json());
+				String action = payload.action();
+				String[] result = new String[1];
+				reply = action.equals("state") ? AppHandler.handle(device, action, payload.json())
+					: device.history().record(device, () -> undoLabel(action, result[0]), () -> result[0] = AppHandler.handle(device, action, payload.json()));
 			} finally {
 				broadcastAnimation(player, device, PacketTrace.finish());
 			}
@@ -94,12 +103,18 @@ public final class ModNetworking {
 			}
 
 			String typedAt = device.prompt();
+			boolean secret = typedAt.endsWith("assword: ") || typedAt.endsWith("assword:");
 			PacketTrace.start();
 			ShellResult result;
+			int versionBefore = device.history().version();
 			try {
-				result = device.runCommand(payload.line());
+				result = device.history().record(device, () -> secret ? "password" : payload.line().strip(), () -> device.runCommand(payload.line()));
 			} finally {
 				broadcastAnimation(player, device, PacketTrace.finish());
+			}
+			if (device.history().version() != versionBefore) {
+				ServerPlayNetworking.send(player, new AppPayloads.Response(payload.pos(), "device.changed",
+					withAccess(player, device, AppHandler.handle(device, "state", "{}"))));
 			}
 			List<String> lines = new ArrayList<>();
 			if (!result.clear()) lines.add(typedAt.endsWith("assword: ") ? typedAt.stripTrailing() : typedAt + payload.line());
@@ -115,10 +130,31 @@ public final class ModNetworking {
 			json.addProperty("owner", o.ownerName());
 			json.addProperty("locked", o.isLocked());
 			json.addProperty("canLock", o.canManage(player));
+			com.redstonetracer.service.UndoHistory h = device.history();
+			json.addProperty("undo", h.undoLabel() == null ? "" : h.undoLabel());
+			json.addProperty("redo", h.redoLabel() == null ? "" : h.redoLabel());
 			return json.toString();
 		} catch (RuntimeException e) {
 			return reply;
 		}
+	}
+
+	private static String undoLabel(String action, String reply) {
+		try {
+			String message = com.google.gson.JsonParser.parseString(reply).getAsJsonObject().get("message").getAsString();
+			if (!message.isBlank()) return message.length() > 60 ? message.substring(0, 57) + "..." : message;
+		} catch (RuntimeException ignored) {
+		}
+		return action.replace('.', ' ');
+	}
+
+	private static String undoRedo(ServerPlayer player, NetworkDeviceBlockEntity device, boolean undo) {
+		String label = undo ? device.history().undo(device) : device.history().redo(device);
+		if (label != null) device.restored();
+		com.google.gson.JsonObject reply = com.google.gson.JsonParser.parseString(AppHandler.handle(device, "state", "{}")).getAsJsonObject();
+		reply.addProperty("ok", label != null);
+		reply.addProperty("message", label == null ? (undo ? "Nothing to undo." : "Nothing to redo.") : (undo ? "Undid: " : "Redid: ") + label);
+		return withAccess(player, device, reply.toString());
 	}
 
 	private static String setLock(ServerPlayer player, NetworkDeviceBlockEntity device, String body) {

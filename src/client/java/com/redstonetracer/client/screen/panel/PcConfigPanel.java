@@ -32,6 +32,11 @@ public class PcConfigPanel extends SidebarPanel {
 		return page.equals(SETTINGS) ? "Global Settings" : laptop() ? "wlan0 (Wireless)" : "eth0 (" + (state().has("maxSpeed") && state().get("maxSpeed").getAsInt() >= 1000 ? "GigabitEthernet)" : "FastEthernet)");
 	}
 
+	@Override
+	public void reloadFromState() {
+		loadFromState();
+	}
+
 	private void loadFromState() {
 		JsonObject s = state();
 		if (s.size() == 0) return;
